@@ -35,7 +35,7 @@ Most agent tool frameworks fall into two traps:
    - **`runtime/reactive_watcher.py`**: Continuous background sensors (`poll_diff`, `fs_watch`, `webhook`, `stream`) paired with a **zero-`eval()` deterministic JSON predicate evaluator** (`288,323.0 predicates/sec`, **`0` LLM tokens**), anti-storm `cooldown_sec`/`dedupe_sec` guards, live capability/code/webhook actions, and macOS `launchd` plist generation.
 4. **Axis 4 — Flagship UX, Ecosystem Interop & Reproducible Benchmarks**
    - **Zero-CDN Web Console (`swallow ui` / `runtime/web_console.py`)**: Single-file, zero-external-CDN localhost dashboard (`/`, `/health`, `/api/overview`, `/api/search`, `/api/watch`, `/api/bench`, `/v1/tools`).
-   - **One-Click AI Client Setup (`swallow setup` / `runtime/client_setup.py`)**: Safe MCP config injector for **Claude Desktop, Claude Code, Cursor, Codex, Antigravity, Windsurf, and VS Code** — defaults to non-destructive `--dry-run` diff preview, creates timestamped `.bak` backups on `--apply`, and preserves all existing servers.
+   - **One-Click AI Client Setup (`swallow setup` / `runtime/client_setup.py`)**: Safe MCP config injector for **Claude Desktop, Claude Code, Cursor, Windsurf, Antigravity, and Codex** (`6` clients) — defaults to non-destructive `--dry-run` diff preview, creates timestamped `.bak` backups on `--apply`, and preserves all existing servers.
    - **Code-Mode MCP V3 (`runtime/code_mode_mcp.py`)**: Constant **4 meta-tools = `2,473 B` compact / `2,634 B` full** (`54.72x` compression / **`98.17%` token reduction** vs 81 flat packages / 366 tools), plus **Async Tasks** (`tasks/create` -> `tasks/get`) and **OpenAI Tools JSON** (`GET /v1/tools`).
    - **Reproducible Offline Benchmark Suite (`swallow bench` / `runtime/benchmark_suite.py`)**: Independently measures all 5 pillars locally in `~636 ms` with zero external network calls.
 
@@ -68,13 +68,13 @@ Every number below is an exact measurement from `swallow bench` (`suite_version:
 
 | Benchmark Pillar | Verified Result | Notes / Proof |
 |---|---|---|
-| **Direct Triage Latency** | **`0.0015 ms`** median (`0.0035 ms` avg) | `60` samples across `12` schemes (`HTTP`, `GraphQL`, `gRPC`, `Docker`, `Redis`, `localproc`, `IoT`, `MQTT`, `HASS`, `opencli`, `desktop`) |
+| **Direct Triage Latency** | **`0.0015 ms`** median (`0.0035 ms` avg) | `60` samples across `12` schemes (`HTTP`, `GraphQL`, `Web`, `gRPC`, `Docker`, `Redis`, `localproc`, `IoT`, `MQTT`, `HASS`, `opencli`, `desktop`) |
 | **Cold Compile / Crystallize** | HTTP OpenAPI **`27.8 ms`** · SQLite **`4.74 ms`** · HAR **`4.06 ms`** | Ephemeral local loopback fixtures, full manifest + driver + `QuadEmitter` |
 | **Code-Mode Context Compression** | **`4` tools = `2,473 B` (`~618` tok)** vs **`135,319 B` (`~33,830` tok)** | **`54.72x` compression / `98.17%` token reduction** vs `81` flat packages (`366` flat MCP tools) |
 | **Concurrent Batch Devour** | **`6/6` in `24.7 ms`** (`14,572.0 targets/min`) | Live E2E: `140/140` arsenal zero-copy index in `29.2 ms` (`287,672.05/min`); `3/3` macOS apps in `289.85 ms` (`621.01/min`) |
 | **Gate 8 Live Mutation Integrity** | **`100%` (`1.0`) fake catch · `100%` (`1.0`) real pass** | `2/2` fake `staged_preview` drivers caught, `2/2` real writers passed in `31.86 ms` |
 | **0-Token Watch Reflex Engine** | **`288,323.0 predicates/sec`** (`1,000` evals in `3.47 ms`) | **`0` LLM tokens**; zero `eval()`/`exec()` AST-verified; live `fs_watch` reflex verified end-to-end |
-| **Automated Test & Judge Suite** | **`74/74` automated checks** + `8/8` live V3 E2E checks | `21/21` Core + `25/25` V2 Apex + `22/22` V3 Apex Overdrive (`68/68` unit) + `6/6` 8-Gate Judge self-test |
+| **Automated Test & Judge Suite** | **`74/74` automated checks** + `9/9` live V3 E2E checks | `21/21` Core + `25/25` V2 Apex + `22/22` V3 Apex Overdrive (`68/68` unit) + `6/6` 8-Gate Judge self-test |
 
 ### Evidence-Backed Comparison Matrix
 
@@ -82,12 +82,12 @@ All numbers below come directly from verified test runs, `benchmarks/apex_v3_ben
 
 | Dimension | **Swallow-Anything v3.0.0** | **REA** (`morluto/rea`) | **OpenCLI** (`jackwener/OpenCLI`) | **Playwright-MCP** (`microsoft/playwright-mcp`) | **CLI-Anything** (`HKUDS/CLI-Anything`) |
 |---|---|---|---|---|---|
-| **Runtime Dependencies** | **0** (100% Python 3.11+ stdlib; portable kit `156.72 KB`, `12` files) | Node/TS heavy runtime (`1,047,462 B` static scan output) | Node/JS + Chrome MV3 extension (`171` sites / `1,225` commands verified locally) | Node + headless browser stack | Python CLI generation harness (`HARNESS.md` 7-step SOP) |
+| **Runtime Dependencies** | **0** (100% Python 3.11+ stdlib; portable kit `157.65 KB`, `12` files) | Node/TS heavy runtime (`1,047,462 B` static scan output) | Node/JS + Chrome MV3 extension (`171` sites / `1,225` commands verified locally) | Node + headless browser stack | Python CLI generation harness (`HARNESS.md` 7-step SOP) |
 | **LLM Inside Runtime** | **0 (Zero-LLM-Inside)** — never cages external Agents | External MCP caller | 0 (hand-authored JS adapters) | External MCP caller (multi-turn per click) | Compile-time LLM generation, 0-token runtime |
 | **MCP Context Budget** | **4 tools = `2,473 B` compact / `2,634 B` full** (`98.17%` token reduction, `54.72x` vs 366 flat tools) + Async Tasks + `/v1/tools` | `255` tools exposed | CLI-first (no native Code-Mode MCP bus) | Per-step AX browser tools (official README recommends CLI + `SKILL.md` to save tokens) | CLI-only (no MCP server or Code-Mode sandbox) |
 | **Target Surfaces** | **All 10 species (`S1`–`S10`) + Deep Protocols + Reality IoT**: CLI, OpenAPI/GraphQL, HAR, SPA/MAIN-world RPC, Watch-Me-Once Causal Chains, APK/ASAR, Wire/Protobuf/Parquet/SQLite, macOS `.app`/JXA/AX, Android ADB, gRPC/Docker/DB/Redis/SSH/Unix/localproc, SSDP/mDNS/MQTT 3.1.1/HASS/ONVIF/BLE/Serial | Binary & Web static reverse engineering | Web sites (`PUBLIC -> COOKIE -> INTERCEPT -> UI`) | Web browser AX DOM | Local desktop software CLIs |
 | **Compile, Devour & Reflex Speed** | **`0.0015 ms`** median triage; HTTP `27.8 ms` / SQLite `4.74 ms` / HAR `4.06 ms`; batch devour **`14,572/min`**; 0-token watch **`288,323 predicates/sec`**; `75/75` wild gauntlet `100% PASS` | `8,350.73 ms` on Test 1 static scan (`355x` slower than Rust `craft-anything`'s `23.51 ms`) | Instant pre-built adapter lookup; manual authoring for new sites | Multi-second browser navigation every turn | Offline multi-step generation per app |
-| **24/7 Reactive & UX** | **0-Token `swallow watch`** (`fs_watch`/`poll_diff`/`webhook`/`stream`), **Zero-CDN `swallow ui`**, **1-Click `swallow setup`** (7 AI clients, dry-run + `.bak`), **`swallow bench`** | CLI / MCP only | CLI + Chrome extension | MCP server | CLI generator |
+| **24/7 Reactive & UX** | **0-Token `swallow watch`** (`fs_watch`/`poll_diff`/`webhook`/`stream`), **Zero-CDN `swallow ui`**, **1-Click `swallow setup`** (6 AI clients, dry-run + `.bak`), **`swallow bench`** | CLI / MCP only | CLI + Chrome extension | MCP server | CLI generator |
 | **Write Integrity & Firewall** | **Two-Zone Firewall (Zone A / Zone B)** + **Gate 8 Live Mutation Integrity (`100%` catch rate)** + **L1 Drift Self-Healing** + hard redlines blocking personal/deep/IoT public promotion | Read-only epistemic ledger | POSIX exit codes + site adapters | Unbounded browser clicks | Real backend CLI invocations |
 
 ### 60-Second Quickstart
@@ -109,7 +109,7 @@ pip install --no-deps -e .
 # Launch the local real-time dashboard (zero external CDN, loopback-only by default)
 swallow ui --port 8765
 
-# Preview safe MCP config diffs across Claude Desktop / Claude Code / Cursor / Codex / Antigravity / Windsurf / VS Code
+# Preview safe MCP config diffs across Claude Desktop / Claude Code / Cursor / Windsurf / Antigravity / Codex
 swallow setup
 # Apply with automatic timestamped .bak backups (preserves existing servers):
 swallow setup --apply
@@ -119,13 +119,13 @@ swallow setup --apply
 
 ```bash
 # Watch-Me-Once: inspect or compile observed HTTP/HAR traffic into a chained 0-token capability
-swallow record compile --har ./capture.har --cap-id my_recorded_api
+swallow record web --har ./capture.har --cap-id my_recorded_api
 
 # Concurrent batch devour: index local apps, docs, GitHub orgs, or target lists
-swallow devour targets --targets "https://petstore.swagger.io/v2/swagger.json" "iot://discover" "localproc://scan"
+swallow devour targets "https://petstore.swagger.io/v2/swagger.json" "iot://discover" "localproc://scan"
 
 # 24/7 0-token reactive reflex watcher (poll_diff / fs_watch / webhook / stream)
-swallow watch add --json '{"rule_id":"demo_watch","sensor":{"type":"fs_watch","path":"./inbox"},"predicate":{"path":"event","equals":"modified"},"action":{"type":"notify_log","message":"file changed"},"cooldown_sec":5}'
+swallow watch add --json '{"rule_id":"demo_watch","sensor":{"type":"fs_watch","path":"./inbox"},"predicate":{"path":"sha256","changed":true},"action":{"type":"notify_log","message":"file changed"},"cooldown_sec":5}'
 swallow watch list
 
 # Run the full offline 5-pillar benchmark suite (~636 ms)
@@ -205,7 +205,7 @@ Swallow-Anything enforces a strict architectural firewall between **personal own
    - **[`runtime/reactive_watcher.py`](runtime/reactive_watcher.py)**：内置 `poll_diff`、`fs_watch`、`webhook`、`stream` 四类传感器，搭配**零 `eval()`/`exec()` 确定性 JSON 谓词引擎**（实测 **`288,323.0` 次/秒、`0` LLM Token**）、防风暴 `cooldown_sec`/`dedupe_sec` 抑制、实弹能力/代码/Webhook 动作及 macOS `launchd` 守护配置导出。
 4. **轴 4 — 旗舰体验、全生态互通与可复现硬核基准**：
    - **零 CDN 本地实时控制台（`swallow ui` / [`runtime/web_console.py`](runtime/web_console.py)）**：单文件零外链本地 Web 面板（`/`、`/health`、`/api/overview`、`/api/search`、`/api/watch`、`/api/bench`、`/v1/tools`）。
-   - **一键 AI 客户端注入器（`swallow setup` / [`runtime/client_setup.py`](runtime/client_setup.py)）**：覆盖 **Claude Desktop、Claude Code、Cursor、Codex、Antigravity、Windsurf、VS Code** 7 大客户端；默认只读 `--dry-run` 展示 diff，`--apply` 自动生成带时间戳 `.bak` 备份且保留既有配置。
+   - **一键 AI 客户端注入器（`swallow setup` / [`runtime/client_setup.py`](runtime/client_setup.py)）**：覆盖 **Claude Desktop、Claude Code、Cursor、Windsurf、Antigravity、Codex** 6 大客户端；默认只读 `--dry-run` 展示 diff，`--apply` 自动生成带时间戳 `.bak` 备份且保留既有配置。
    - **Code-Mode MCP V3 总线（[`runtime/code_mode_mcp.py`](runtime/code_mode_mcp.py)）**：恒定仅暴露 **`4` 个元工具（`2,473 B` 紧凑 / `2,634 B` 完整）**，对比 81 个扁平能力包（366 工具 / `135,319 B`）实现 **`54.72x` 压缩 / `98.17%` Token 削减**；原生支持 **Async Tasks（`tasks/create` -> `tasks/get`）** 与 **OpenAI Tools JSON（`GET /v1/tools`）**。
    - **离线可复现 5 维基准（`swallow bench` / [`runtime/benchmark_suite.py`](runtime/benchmark_suite.py)）**：全本地回环实测，**`635.6 ms`** 输出完整五维实证指标。
 
@@ -215,14 +215,14 @@ Swallow-Anything enforces a strict architectural firewall between **personal own
 # 1. 零依赖安装
 pip install git+https://github.com/pjrpjr/swallow-anything.git
 
-# 2. 启动零 CDN 本地控制台 & 预览/一键注入 7 大 AI 客户端 MCP 配置
+# 2. 启动零 CDN 本地控制台 & 预览/一键注入 6 大 AI 客户端 MCP 配置
 swallow ui --port 8765
 swallow setup           # 安全只读预览 diff
 swallow setup --apply   # 带 .bak 备份一键注入
 
 # 3. 看一次即编译、并发大吞噬、0-Token 反射监控与一键硬核基准
-swallow record compile --har ./capture.har --cap-id my_recorded_api
-swallow devour targets --targets "https://petstore.swagger.io/v2/swagger.json" "iot://discover" "localproc://scan"
+swallow record web --har ./capture.har --cap-id my_recorded_api
+swallow devour targets "https://petstore.swagger.io/v2/swagger.json" "iot://discover" "localproc://scan"
 swallow watch list
 swallow bench
 
