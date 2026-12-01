@@ -1,1 +1,1 @@
-"""Swallow-Anything core & heavy-arsenal swallowing organs."""
+"""Swallow-Anything core, heavy-arsenal, deep-protocols & reality-IoT swallowing organs."""

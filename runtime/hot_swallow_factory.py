@@ -83,6 +83,10 @@ _PERSONAL_SOURCE_KINDS = frozenset({
     "semantic_macro_local",
     "mac_jxa",
     "phone_control",
+    "deep_protocol",
+    "reality_iot",
+    "mitm_traffic",
+    "app_static_extract",
 })
 
 DRIVER_CONTRACT_EXAMPLE = '''"""Minimal custom driver (works as single direct-write tool or multi-tool read/paid)."""
@@ -125,6 +129,8 @@ def _load_protected_static_ids() -> frozenset[str]:
         "organ_mac_anatomy",
         "organ_phone_anchor",
         "organ_heavy_arsenal",
+        "organ_deep_protocols",
+        "organ_reality_iot",
     }
     pkg_root = PROJ_ROOT / "packages"
     for wave in ("_meta_organs", "wave_1", "wave_2", "wave_3", "wave_4", "wave_5", "wave_6"):
@@ -239,6 +245,11 @@ def factory_card_definition() -> dict[str, Any]:
                 "workbench",
                 "crystallize",
                 "code_exec",
+                "record_compile",
+                "extract_app_apis",
+                "devour",
+                "watch",
+                "bench",
             ],
             "description": "Factory operation.",
         },
@@ -256,12 +267,37 @@ def factory_card_definition() -> dict[str, Any]:
             "budget_overrides": "Optional per-card budget overrides",
         },
         "code_exec": {
-            "code": "Bounded Python workflow snippet using umcp.call/read/parallel/search/workbench",
+            "code": "Bounded Python workflow snippet using umcp.call/read/parallel/search/workbench/arsenal",
             "allow_writes": "Optional bool (default True in Zone A owner-private)",
             "timeout_sec": "Optional timeout seconds (default 30, max 120)",
         },
+        "record_compile": {
+            "recording": "Optional pre-captured ShadowRecorder bundle (or supply source='web'|'mitm'|'mac' + url/har_path/app_name)",
+            "cap_id": "Target card slug",
+            "mode": "auto | chained_http | from_traffic | from_semantic_macro",
+            "hot_mount": "Optional bool (default True)",
+        },
+        "extract_app_apis": {
+            "target_path": "Local path to .apk, .asar, Electron .app, or macOS .app / Mach-O binary",
+            "cap_id": "Optional card slug; if set or crystallize=True compiles into a 4-way capability",
+            "crystallize": "Optional bool (default False -> static API extraction dossier only)",
+            "hot_mount": "Optional bool (default True when crystallizing)",
+        },
+        "devour": {
+            "mode": "mac_apps | phone_apps | docs | github_org | arsenal | targets",
+            "params": "Mode-specific batch devour parameters (limit, targets, root_url, org, query, budget_sec)",
+        },
+        "watch": {
+            "action": "list | add | remove | enable | disable | test | tick | logs | plist",
+            "params": "Watch action parameters (rule, rule_id, sample_event, limit)",
+        },
+        "bench": {
+            "batch_size": "Optional batch devour target count (default 6)",
+            "predicate_evals": "Optional watch predicate evaluation count (default 1000)",
+            "out_path": "Optional path to persist JSON benchmark report",
+        },
         "swallow": {
-            "target": "opencli://<site>, desktop://<App>, browser://<url>, cli-anything://<bin>, rea://<target>, URL, CLI, SQLite/HAR/binpb/ASAR",
+            "target": "opencli://<site>, desktop://<App>, browser://<url>, grpc://, docker://, redis://, unix://, localproc://, iot://, hass://, mqtt://, URL, CLI, SQLite/HAR/binpb/ASAR",
             "cap_id": "Optional ASCII card slug (e.g. dyn_my_api); auto-derived if omitted",
             "title": "Optional human-readable card title",
             "hints": "Optional dict (e.g. {'engine': 'opencli'})",
@@ -290,14 +326,19 @@ def factory_card_definition() -> dict[str, Any]:
     outputs_spec = {
         "schema_version": "causal-cap/1.0",
         "outcomes": {
-            "SWALLOWED_LIVE": "0-token heavy/standard swallow + verified live + 4-way outputs (CLI/MCP/Store/SKILL.md) hot-mounted",
+            "SWALLOWED_LIVE": "0-token heavy/standard/deep/IoT swallow + verified live + 4-way outputs (CLI/MCP/Store/SKILL.md) hot-mounted",
             "NEED_CUSTOM_DRIVER": "Returns triage + heavy-weapon forensics dossier + driver skeleton for calling Agent",
             "CUSTOM_DRIVER_LIVE": "Submitted driver passed Owner Fast Track (or strict 7-Gate) + 4-way outputs hot-mounted",
             "CRYSTALLIZED_LIVE": "Crystallized from traffic/RPC/macro/workflow + verified + 4-way outputs hot-mounted",
+            "RECORD_COMPILED_LIVE": "Compiled from ShadowRecorder causal chain/HAR/macro + verified + hot-mounted",
+            "APP_APIS_EXTRACTED": "Static closed-app API extraction completed (APK/ASAR/Mach-O)",
+            "DEVOUR_OK": "Concurrent MassDevourer batch swallow completed",
+            "WATCH_OK": "ReactiveWatcher 0-token watch operation completed",
+            "BENCH_OK": "Reproducible BenchmarkSuite report generated",
             "WORKBENCH_OK": "SwallowWorkbench Zone A primitive executed cleanly",
             "CODE_EXEC_OK": "Bounded Code Mode Python workflow executed cleanly",
             "PROMOTED_PUBLIC": "Passed Charter Section 3 Redlines + anti-SSRF + full 8-Gate -> live on hand_umcp_pub_fleet",
-            "REDLINE_REJECTED": "Blocked from public shelf due to Charter Redline (private OTP/personal account/device/KYC/SSRF)",
+            "REDLINE_REJECTED": "Blocked from public shelf due to Charter Redline (private OTP/personal account/device/deep_protocol/reality_iot/KYC/SSRF)",
             "AUDIT_REJECTED": "Failed secret/PAN/CVV scan or verification",
         },
         "budget_policy_on_dynamic_cards": {
@@ -312,7 +353,7 @@ def factory_card_definition() -> dict[str, Any]:
     }
     return {
         "card_id": FACTORY_CARD_ID,
-        "title": "【本人私有】Swallow-Anything V2 工厂：工作台 + 4态结晶器 + Code Mode + 重武器热吞噬 + 公私双轨",
+        "title": "【本人私有】Swallow-Anything V3 工厂：录屏因果编译 + App静态解包 + 批量吞噬 + 0-Token哨兵 + 深协议/IoT + Code Mode",
         "gate": "02 智能与数字工具",
         "inputs_spec": json.dumps(inputs_spec, ensure_ascii=False, separators=(",", ":")),
         "outputs_spec": json.dumps(outputs_spec, ensure_ascii=False, separators=(",", ":")),
@@ -321,8 +362,8 @@ def factory_card_definition() -> dict[str, Any]:
             "仅真花钱动作走 stage->commit（默认单次 $20 / 每日 $200，支持单卡覆盖）。对外公开定价上架必须显式调用 promote_public 并通过宪章红线与 8-Gate。"
         ),
         "mechanism": (
-            "0-AI Token 吞噬与结晶编排：集成 SwallowWorkbench（CDP/流量抓取/MAIN-world RPC/Mac JXA/Shortcuts/AX/Phone）+ Crystallizer（from_traffic/from_main_world_rpc/from_semantic_macro/from_workflow）"
-            "+ Code Mode 沙箱执行 + OpenCLI/bb-browser/REA/Craft 重武器；一键产出四态接口（swallow/umcp CLI + Code Mode MCP + Store v2 卡 + <2KB SKILL.md）并免重启热挂载。"
+            "0-AI Token V3 吞噬与结晶编排：集成 ShadowRecorder 录屏因果链编译 + AppApiExtractor(APK/ASAR/Mach-O) + MassDevourer 并发批吞 + ReactiveWatcher 24/7 0-Token哨兵"
+            "+ 深协议(gRPC/Docker/DB/Redis/SSH/Unix/localproc) + 物理IoT(SSDP/mDNS/MQTT/HomeAssistant/ONVIF/Serial) + SwallowWorkbench + 4态结晶器 + Code Mode 异步任务沙箱 + 公私双轨热挂载。"
         ),
         "side_effects": (
             "会在本机 packages/dynamic/ 写入已实测能力包、CLI 封装与 SKILL.md；仅在调用 promote_public 且通过宪章第 3 节红线与 8-Gate 后才公开上架与定价。"
@@ -545,7 +586,7 @@ pkg_dir = Path(sys.argv[2])
 verify_raw = sys.argv[3]
 sys.path.insert(0, str(proj_root))
 from mcpifier.mcp_projector import load_package
-from tests.judge_audit_harness import scan_secret_leaks
+from swallow_anything.judge_audit_harness import scan_secret_leaks
 
 verify_call = json.loads(verify_raw) if verify_raw else None
 allow_mut = bool(verify_call)
@@ -1078,6 +1119,22 @@ finally:
             "pinky://",
             "macro://",
             "mainworld://",
+            "grpc://",
+            "grpcs://",
+            "docker://",
+            "postgres://",
+            "postgresql://",
+            "mysql://",
+            "redis://",
+            "ssh://",
+            "unix://",
+            "localproc://",
+            "iot://",
+            "hass://",
+            "mqtt://",
+            "ble://",
+            "onvif://",
+            "serial://",
             "file://",
             "/",
         )):
@@ -1639,6 +1696,540 @@ finally:
             scrub_pii=False,
         )
 
+    def devour(
+        self,
+        *,
+        mode: str = "targets",
+        params: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Zone A Owner-Private concurrent batch devour (`MassDevourer`)."""
+        from runtime.mass_devourer import MassDevourer
+
+        eff_mode = str(mode or "targets").strip().lower().replace("-", "_")
+        p = dict(params or {})
+        md = MassDevourer()
+        try:
+            if eff_mode == "mac_apps":
+                res = md.devour_mac_apps(
+                    limit=int(p.get("limit") or 25),
+                    app_dirs=p.get("app_dirs"),
+                    budget_sec=float(p.get("budget_sec") or 50.0),
+                    swallow_top=int(p.get("swallow_top") or 10),
+                    out_dir=p.get("out_dir"),
+                    max_workers=int(p["max_workers"]) if p.get("max_workers") else None,
+                )
+            elif eff_mode == "phone_apps":
+                res = md.devour_phone_apps(
+                    limit=int(p.get("limit") or 25),
+                    budget_sec=float(p.get("budget_sec") or 30.0),
+                    serial=str(p.get("serial") or ""),
+                    out_dir=p.get("out_dir"),
+                )
+            elif eff_mode in ("docs", "docs_site"):
+                res = md.devour_docs_site(
+                    str(p.get("root_url") or p.get("url") or p.get("target") or ""),
+                    limit=int(p.get("limit") or 15),
+                    budget_sec=float(p.get("budget_sec") or 45.0),
+                    out_dir=p.get("out_dir"),
+                )
+            elif eff_mode == "github_org":
+                res = md.devour_github_org(
+                    str(p.get("org") or p.get("target") or ""),
+                    limit=int(p.get("limit") or 10),
+                    budget_sec=float(p.get("budget_sec") or 45.0),
+                    out_dir=p.get("out_dir"),
+                )
+            elif eff_mode == "arsenal":
+                res = md.devour_arsenal(
+                    query=str(p.get("query") or ""),
+                    limit=int(p.get("limit") or 150),
+                    out_dir=p.get("out_dir"),
+                )
+            elif eff_mode == "targets":
+                tgts = p.get("targets") or []
+                if isinstance(tgts, str):
+                    tgts = [t.strip() for t in tgts.split(",") if t.strip()]
+                res = md.devour_targets(
+                    list(tgts),
+                    max_workers=int(p["max_workers"]) if p.get("max_workers") else None,
+                    budget_sec=float(p.get("budget_sec") or 55.0),
+                    out_dir=p.get("out_dir"),
+                    probe_io=bool(p.get("probe_io", False)),
+                )
+            else:
+                return {
+                    "ok": False,
+                    "outcome": "fail",
+                    "status": "DEVOUR_ERROR",
+                    "error": f"Unknown devour mode {eff_mode!r}",
+                    "paid_micros": 0,
+                    "spend_micros": 0,
+                }
+        except Exception as exc:
+            return scrub_outbound(
+                {
+                    "ok": False,
+                    "outcome": "fail",
+                    "status": "DEVOUR_ERROR",
+                    "mode": eff_mode,
+                    "error": f"{type(exc).__name__}: {exc}",
+                    "paid_micros": 0,
+                    "spend_micros": 0,
+                },
+                scrub_pii=False,
+            )
+        ok = bool(isinstance(res, Mapping) and res.get("ok"))
+        out = dict(res) if isinstance(res, Mapping) else {"result": res}
+        out["ok"] = ok
+        out["outcome"] = "ok" if ok else "fail"
+        out.setdefault("status", "DEVOUR_OK" if ok else "DEVOUR_ERROR")
+        out["paid_micros"] = 0
+        out["spend_micros"] = 0
+        return scrub_outbound(out, scrub_pii=False)
+
+    def watch(
+        self,
+        *,
+        action: str = "list",
+        params: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Zone A Owner-Private 0-Token ReactiveWatcher operation."""
+        from runtime.reactive_watcher import ReactiveWatcher, evaluate_predicate
+
+        act = str(action or "list").strip().lower().replace("-", "_")
+        p = dict(params or {})
+        state_dir = p.get("state_dir")
+        watcher = ReactiveWatcher(state_dir=state_dir, code_engine=self._get_code_engine())
+        try:
+            if act in ("list", "rules"):
+                rules = watcher.list_rules()
+                res: dict[str, Any] = {"ok": True, "action": "list", "count": len(rules), "rules": rules}
+            elif act == "add":
+                rule_obj = p.get("rule") if isinstance(p.get("rule"), Mapping) else {
+                    k: v for k, v in p.items() if k not in ("action", "watch_action", "state_dir")
+                }
+                added = watcher.add_rule(rule_obj)
+                res = {"ok": True, "action": "add", "rule": added}
+            elif act in ("remove", "delete"):
+                rid = str(p.get("rule_id") or p.get("id") or "")
+                removed = watcher.remove_rule(rid)
+                res = {"ok": bool(removed), "action": "remove", "rule_id": rid, "removed": bool(removed)}
+            elif act in ("enable", "disable"):
+                rid = str(p.get("rule_id") or p.get("id") or "")
+                updated = watcher.set_enabled(rid, act == "enable")
+                res = {"ok": True, "action": act, "rule": updated}
+            elif act == "test":
+                rid = str(p.get("rule_id") or p.get("id") or "").strip()
+                if rid:
+                    tres = watcher.test_rule(
+                        rid,
+                        sample_event=p.get("sample_event"),
+                        prev_payload=p.get("prev_payload"),
+                        execute_action=bool(p.get("execute_action", True)),
+                    )
+                    res = {"ok": bool(tres.get("ok", True)), "action": "test", **tres}
+                elif isinstance(p.get("predicate"), Mapping):
+                    matched, reason = evaluate_predicate(
+                        p["predicate"],
+                        p.get("payload"),
+                        prev_payload=p.get("prev_payload"),
+                    )
+                    res = {"ok": True, "action": "test", "matched": bool(matched), "reason": str(reason)}
+                else:
+                    res = {"ok": False, "action": "test", "error": "Provide rule_id or predicate"}
+            elif act in ("tick", "run_once"):
+                res = {"action": "tick", **watcher.tick(force=bool(p.get("force", False)))}
+                res.setdefault("ok", True)
+            elif act in ("logs", "events", "tail"):
+                evts = watcher.tail_events(limit=int(p.get("limit") or 30), rule_id=str(p.get("rule_id") or ""))
+                res = {"ok": True, "action": "logs", "count": len(evts), "events": evts}
+            elif act == "plist":
+                xml_txt = watcher.generate_launchd_plist(
+                    label=str(p.get("label") or "com.causal.swallow-watch"),
+                    webhook_port=int(p.get("webhook_port") or 8766),
+                )
+                res = {"ok": True, "action": "plist", "plist_xml": xml_txt}
+            else:
+                res = {"ok": False, "action": act, "error": f"Unknown watch action {act!r}"}
+        except Exception as exc:
+            res = {"ok": False, "action": act, "error": f"{type(exc).__name__}: {exc}"}
+
+        ok = bool(res.get("ok"))
+        res["outcome"] = "ok" if ok else "fail"
+        res.setdefault("status", "WATCH_OK" if ok else "WATCH_ERROR")
+        res["paid_micros"] = 0
+        res["spend_micros"] = 0
+        return scrub_outbound(res, scrub_pii=False)
+
+    def bench(
+        self,
+        *,
+        batch_size: int = 6,
+        predicate_evals: int = 1000,
+        out_path: str = "",
+    ) -> dict[str, Any]:
+        """Run reproducible offline BenchmarkSuite."""
+        from runtime.benchmark_suite import run_benchmark_suite
+
+        try:
+            rep = run_benchmark_suite(
+                out_path=out_path or None,
+                dynamic_dir=self.dynamic_dir,
+                batch_size=max(2, int(batch_size or 6)),
+                predicate_evals=max(100, int(predicate_evals or 1000)),
+            )
+            ok = bool(rep.get("ok"))
+            return scrub_outbound(
+                {
+                    **rep,
+                    "ok": ok,
+                    "outcome": "ok" if ok else "fail",
+                    "status": "BENCH_OK" if ok else "BENCH_ERROR",
+                    "paid_micros": 0,
+                    "spend_micros": 0,
+                },
+                scrub_pii=False,
+            )
+        except Exception as exc:
+            return scrub_outbound(
+                {
+                    "ok": False,
+                    "outcome": "fail",
+                    "status": "BENCH_ERROR",
+                    "error": f"{type(exc).__name__}: {exc}",
+                    "paid_micros": 0,
+                    "spend_micros": 0,
+                },
+                scrub_pii=False,
+            )
+
+    def _finalize_compiled_package(
+        self,
+        *,
+        staging_dir: Path,
+        clean_id: str,
+        source_mode: str,
+        live_status: str,
+        dry_status: str,
+        verify_call: Mapping[str, Any] | None = None,
+        hot_mount: bool = True,
+        strict_audit: bool = False,
+        budget_overrides: Mapping[str, Any] | None = None,
+        extra_meta: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        mpath = staging_dir / "cap.manifest.json"
+        dpath = staging_dir / "driver.py"
+        if not mpath.is_file() or not dpath.is_file():
+            return {
+                "ok": False,
+                "outcome": "fail",
+                "status": "COMPILE_ERROR",
+                "cap_id": clean_id,
+                "failures": ["Compiler did not emit cap.manifest.json and driver.py"],
+                "paid_micros": 0,
+                "spend_micros": 0,
+            }
+        raw_manifest = json.loads(mpath.read_text(encoding="utf-8"))
+        drv_txt = dpath.read_text(encoding="utf-8", errors="replace")
+        leaks = scan_secret_leaks(raw_manifest, is_manifest=True, path="cap.manifest.json")
+        leaks.extend(scan_secret_leaks(drv_txt, is_manifest=False, path="driver.py"))
+        leaks.extend(f"{hit} in driver.py" for hit in _contains_pan_or_cvv(drv_txt))
+        if leaks:
+            return scrub_outbound(
+                {
+                    "ok": False,
+                    "outcome": "fail",
+                    "status": "AUDIT_REJECTED",
+                    "cap_id": clean_id,
+                    "failures": leaks[:15],
+                    "paid_micros": 0,
+                    "spend_micros": 0,
+                },
+                scrub_pii=False,
+            )
+
+        filled = self._fill_fast_track_defaults(raw_manifest, cap_id=clean_id)
+        audit_manifest = self._apply_owner_budget_guardrails(
+            filled,
+            cap_id=clean_id,
+            allow_live_mutations=bool(verify_call) and not strict_audit,
+            direct_non_monetary_writes=not strict_audit,
+            owner_fast_track=not strict_audit,
+            budget_overrides=budget_overrides,
+        )
+        audit_manifest = self._rewrite_module_path(audit_manifest, from_dir=staging_dir, to_dir=staging_dir)
+        mpath.write_text(json.dumps(audit_manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+        if hot_mount or verify_call or strict_audit:
+            audit_res = (
+                self._audit_fn(staging_dir, rpc_timeout_sec=15.0)
+                if strict_audit
+                else self._verify_owner_fast_track(staging_dir, verify_call=verify_call)
+            )
+            if not audit_res.get("ok"):
+                return scrub_outbound(
+                    {
+                        "ok": False,
+                        "outcome": "fail",
+                        "status": "AUDIT_REJECTED",
+                        "cap_id": clean_id,
+                        "failures": list(audit_res.get("failures") or []),
+                        "paid_micros": 0,
+                        "spend_micros": 0,
+                    },
+                    scrub_pii=False,
+                )
+
+        target_ref = str((audit_manifest.get("identity") or {}).get("target_ref") or f"{source_mode}://{clean_id}")
+        if not hot_mount:
+            return scrub_outbound(
+                {
+                    "ok": True,
+                    "outcome": "ok",
+                    "status": dry_status,
+                    "card_id": clean_id,
+                    "cap_id": clean_id,
+                    "manifest": audit_manifest,
+                    "paid_micros": 0,
+                    "spend_micros": 0,
+                },
+                scrub_pii=False,
+            )
+
+        mounted_info = self._promote_and_publish(
+            cap_id=clean_id,
+            staging_dir=staging_dir,
+            manifest_dict=audit_manifest,
+            source_mode=source_mode,
+            target=target_ref,
+            owner_fast_track=not strict_audit,
+            budget_overrides=budget_overrides,
+            extra_meta=extra_meta,
+        )
+        if self._code_engine is not None:
+            self._code_engine.invalidate_package(clean_id)
+        return scrub_outbound(
+            {
+                "ok": True,
+                "outcome": "ok",
+                "status": live_status,
+                **mounted_info,
+                "audit_ok": True,
+                "paid_micros": 0,
+                "spend_micros": 0,
+            },
+            scrub_pii=False,
+        )
+
+    def record_compile(
+        self,
+        *,
+        recording: Mapping[str, Any] | None = None,
+        cap_id: str = "",
+        title: str = "",
+        mode: str = "auto",
+        source: str = "",
+        url: str = "",
+        tab_match: str = "",
+        har_path: str = "",
+        har_in: str = "",
+        app_name: str = "",
+        steps: list[dict[str, Any]] | None = None,
+        duration_sec: float = 8.0,
+        hot_mount: bool = True,
+        verify_call: Mapping[str, Any] | None = None,
+        strict_audit: bool = False,
+        budget_overrides: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Zone A Owner-Private ShadowRecorder capture + causal compilation + hot-mount."""
+        from runtime.shadow_recorder import ShadowRecorder
+
+        rec_engine = ShadowRecorder()
+        eff_recording = dict(recording) if isinstance(recording, Mapping) else None
+        if eff_recording is None:
+            src_low = str(source or "").strip().lower()
+            if src_low == "mitm" or har_in:
+                eff_recording = rec_engine.record_mitmdump_session(
+                    duration_sec=float(duration_sec or 8.0),
+                    har_in=str(har_in or har_path or ""),
+                )
+            elif src_low == "mac" or app_name:
+                eff_recording = rec_engine.record_mac_session(
+                    str(app_name or "Finder"),
+                    steps=steps,
+                )
+            else:
+                eff_recording = rec_engine.record_web_session(
+                    url=str(url or ""),
+                    tab_match=str(tab_match or ""),
+                    duration_sec=float(duration_sec or 8.0),
+                    har_path=str(har_path or ""),
+                )
+
+        raw_cid = str(cap_id or "").strip() or _sanitize_slug(title or url or app_name or "recorded_cap")
+        try:
+            clean_id = _validate_dynamic_cap_id(raw_cid)
+        except ValueError as exc:
+            return {"ok": False, "outcome": "fail", "status": "INVALID_CAP_ID", "failures": [str(exc)], "paid_micros": 0, "spend_micros": 0}
+
+        staging_dir = Path(tempfile.mkdtemp(prefix="umcp_dyn_rec_", dir=str(self.dynamic_dir)))
+        try:
+            comp = rec_engine.compile_recording_to_package(
+                eff_recording,
+                clean_id,
+                title=str(title or ""),
+                mode=str(mode or "auto"),
+                out_dir=staging_dir,
+                emit_quad=False,
+            )
+            if isinstance(comp, Mapping) and comp.get("ok") is False:
+                return scrub_outbound(
+                    {
+                        "ok": False,
+                        "outcome": "fail",
+                        "status": "RECORD_COMPILE_ERROR",
+                        "cap_id": clean_id,
+                        "error": str(comp.get("error") or "compile_recording_to_package failed"),
+                        "paid_micros": 0,
+                        "spend_micros": 0,
+                    },
+                    scrub_pii=False,
+                )
+            return self._finalize_compiled_package(
+                staging_dir=staging_dir,
+                clean_id=clean_id,
+                source_mode="record_compile",
+                live_status="RECORD_COMPILED_LIVE",
+                dry_status="RECORD_COMPILED_DRY",
+                verify_call=verify_call,
+                hot_mount=hot_mount,
+                strict_audit=strict_audit,
+                budget_overrides=budget_overrides,
+                extra_meta={"record_mode": str(mode or "auto")},
+            )
+        except Exception as exc:
+            return scrub_outbound(
+                {
+                    "ok": False,
+                    "outcome": "fail",
+                    "status": "RECORD_COMPILE_ERROR",
+                    "cap_id": clean_id,
+                    "error": f"{type(exc).__name__}: {exc}",
+                    "paid_micros": 0,
+                    "spend_micros": 0,
+                },
+                scrub_pii=False,
+            )
+        finally:
+            if staging_dir.exists():
+                shutil.rmtree(staging_dir, ignore_errors=True)
+
+    def extract_app_apis(
+        self,
+        *,
+        target_path: str,
+        cap_id: str = "",
+        title: str = "",
+        base_url: str = "",
+        crystallize: bool = False,
+        hot_mount: bool = True,
+        max_endpoints: int = 40,
+        use_jadx: bool = True,
+        verify_call: Mapping[str, Any] | None = None,
+        strict_audit: bool = False,
+        budget_overrides: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Zone A Owner-Private static closed-app API extraction (and optional crystallization)."""
+        from runtime.app_api_extractor import crystallize_app_apis, extract_app_apis as _extract_apis
+
+        tpath = str(target_path or "").strip()
+        if not tpath:
+            return {"ok": False, "outcome": "fail", "status": "INVALID_TARGET", "error": "target_path is required", "paid_micros": 0, "spend_micros": 0}
+
+        if not crystallize and not str(cap_id or "").strip():
+            try:
+                res = _extract_apis(tpath, max_endpoints=int(max_endpoints or 40), use_jadx=bool(use_jadx))
+                ok = bool(isinstance(res, Mapping) and res.get("ok"))
+                out = dict(res) if isinstance(res, Mapping) else {"result": res}
+                out["ok"] = ok
+                out["outcome"] = "ok" if ok else "fail"
+                out.setdefault("status", "APP_APIS_EXTRACTED" if ok else "EXTRACT_ERROR")
+                out["paid_micros"] = 0
+                out["spend_micros"] = 0
+                return scrub_outbound(out, scrub_pii=False)
+            except Exception as exc:
+                return scrub_outbound(
+                    {
+                        "ok": False,
+                        "outcome": "fail",
+                        "status": "EXTRACT_ERROR",
+                        "error": f"{type(exc).__name__}: {exc}",
+                        "paid_micros": 0,
+                        "spend_micros": 0,
+                    },
+                    scrub_pii=False,
+                )
+
+        raw_cid = str(cap_id or "").strip() or _sanitize_slug(Path(tpath).stem or "app_api")
+        try:
+            clean_id = _validate_dynamic_cap_id(raw_cid)
+        except ValueError as exc:
+            return {"ok": False, "outcome": "fail", "status": "INVALID_CAP_ID", "failures": [str(exc)], "paid_micros": 0, "spend_micros": 0}
+
+        staging_dir = Path(tempfile.mkdtemp(prefix="umcp_dyn_app_", dir=str(self.dynamic_dir)))
+        try:
+            comp = crystallize_app_apis(
+                tpath,
+                clean_id,
+                title=str(title or ""),
+                base_url=str(base_url or ""),
+                out_dir=staging_dir,
+                emit_quad=False,
+                max_endpoints=int(max_endpoints or 40),
+                use_jadx=bool(use_jadx),
+            )
+            if isinstance(comp, Mapping) and comp.get("ok") is False:
+                return scrub_outbound(
+                    {
+                        "ok": False,
+                        "outcome": "fail",
+                        "status": "EXTRACT_ERROR",
+                        "cap_id": clean_id,
+                        "error": str(comp.get("error") or "crystallize_app_apis failed"),
+                        "paid_micros": 0,
+                        "spend_micros": 0,
+                    },
+                    scrub_pii=False,
+                )
+            return self._finalize_compiled_package(
+                staging_dir=staging_dir,
+                clean_id=clean_id,
+                source_mode="app_static_extract",
+                live_status="APP_APIS_CRYSTALLIZED_LIVE",
+                dry_status="APP_APIS_CRYSTALLIZED_DRY",
+                verify_call=verify_call,
+                hot_mount=hot_mount,
+                strict_audit=strict_audit,
+                budget_overrides=budget_overrides,
+                extra_meta={"extracted_from": str(tpath)[:260]},
+            )
+        except Exception as exc:
+            return scrub_outbound(
+                {
+                    "ok": False,
+                    "outcome": "fail",
+                    "status": "EXTRACT_ERROR",
+                    "cap_id": clean_id,
+                    "error": f"{type(exc).__name__}: {exc}",
+                    "paid_micros": 0,
+                    "spend_micros": 0,
+                },
+                scrub_pii=False,
+            )
+        finally:
+            if staging_dir.exists():
+                shutil.rmtree(staging_dir, ignore_errors=True)
+
     def execute_request(self, inputs: Mapping[str, Any]) -> dict[str, Any]:
         """Dispatch Store v2 card request for `umcp_hot_swallow_factory_v1`."""
         raw = dict(inputs or {})
@@ -1647,6 +2238,23 @@ finally:
             k: v for k, v in raw.items() if k not in ("op", "tool", "action", "params")
         }
 
+        all_valid_ops = [
+            "discover",
+            "swallow",
+            "submit_custom_driver",
+            "promote_public",
+            "list_dynamic",
+            "remove_dynamic",
+            "workbench",
+            "crystallize",
+            "code_exec",
+            "record_compile",
+            "extract_app_apis",
+            "devour",
+            "watch",
+            "bench",
+        ]
+
         if op in ("discover", "catalog", "help", ""):
             out = {
                 "ok": True,
@@ -1654,17 +2262,7 @@ finally:
                 "status": "DISCOVER_OK",
                 "card_id": FACTORY_CARD_ID,
                 "owner_private_only": True,
-                "ops": [
-                    "discover",
-                    "swallow",
-                    "submit_custom_driver",
-                    "promote_public",
-                    "list_dynamic",
-                    "remove_dynamic",
-                    "workbench",
-                    "crystallize",
-                    "code_exec",
-                ],
+                "ops": all_valid_ops,
                 "heavy_arsenal": collect_heavy_forensics(""),
                 "dynamic_count": len(self.list_dynamic().get("cards") or []),
                 "dynamic_budget_policy": {
@@ -1679,7 +2277,97 @@ finally:
                 "paid_micros": 0,
                 "spend_micros": 0,
             }
-            return {"outcome": "ok", "output": out, "did": "discovered swallow-anything v2 factory capabilities", "pitfall_note": "", "spend_micros": 0, "paid_micros": 0}
+            return {"outcome": "ok", "output": out, "did": "discovered swallow-anything v3 factory capabilities", "pitfall_note": "", "spend_micros": 0, "paid_micros": 0}
+
+        if op == "record_compile":
+            res = self.record_compile(
+                recording=params.get("recording") if isinstance(params.get("recording"), Mapping) else raw.get("recording"),
+                cap_id=str(params.get("cap_id") or raw.get("cap_id") or ""),
+                title=str(params.get("title") or raw.get("title") or ""),
+                mode=str(params.get("mode") or raw.get("mode") or "auto"),
+                source=str(params.get("source") or raw.get("source") or ""),
+                url=str(params.get("url") or raw.get("url") or ""),
+                tab_match=str(params.get("tab_match") or raw.get("tab_match") or ""),
+                har_path=str(params.get("har_path") or raw.get("har_path") or ""),
+                har_in=str(params.get("har_in") or raw.get("har_in") or ""),
+                app_name=str(params.get("app_name") or raw.get("app_name") or ""),
+                steps=params.get("steps") if isinstance(params.get("steps"), list) else raw.get("steps"),
+                duration_sec=float(params.get("duration_sec", raw.get("duration_sec", 8.0))),
+                hot_mount=bool(params.get("hot_mount", raw.get("hot_mount", True))),
+                verify_call=params.get("verify_call") if isinstance(params.get("verify_call"), Mapping) else raw.get("verify_call"),
+                strict_audit=bool(params.get("strict_audit", raw.get("strict_audit", False))),
+                budget_overrides=params.get("budget_overrides") if isinstance(params.get("budget_overrides"), Mapping) else raw.get("budget_overrides"),
+            )
+            return {
+                "outcome": str(res.get("outcome") or ("ok" if res.get("ok") else "fail")),
+                "output": res,
+                "did": f"factory record_compile -> {res.get('status')} ({res.get('card_id') or res.get('cap_id') or ''})"[:200],
+                "pitfall_note": str(res.get("error") or "; ".join(str(x) for x in (res.get("failures") or [])))[:200],
+                "spend_micros": 0,
+                "paid_micros": 0,
+            }
+
+        if op == "extract_app_apis":
+            res = self.extract_app_apis(
+                target_path=str(params.get("target_path") or params.get("path") or raw.get("target_path") or raw.get("path") or ""),
+                cap_id=str(params.get("cap_id") or raw.get("cap_id") or ""),
+                title=str(params.get("title") or raw.get("title") or ""),
+                base_url=str(params.get("base_url") or raw.get("base_url") or ""),
+                crystallize=bool(params.get("crystallize", raw.get("crystallize", False))),
+                hot_mount=bool(params.get("hot_mount", raw.get("hot_mount", True))),
+                max_endpoints=int(params.get("max_endpoints", raw.get("max_endpoints", 40))),
+                use_jadx=bool(params.get("use_jadx", raw.get("use_jadx", True))),
+                verify_call=params.get("verify_call") if isinstance(params.get("verify_call"), Mapping) else raw.get("verify_call"),
+                strict_audit=bool(params.get("strict_audit", raw.get("strict_audit", False))),
+                budget_overrides=params.get("budget_overrides") if isinstance(params.get("budget_overrides"), Mapping) else raw.get("budget_overrides"),
+            )
+            return {
+                "outcome": str(res.get("outcome") or ("ok" if res.get("ok") else "fail")),
+                "output": res,
+                "did": f"factory extract_app_apis -> {res.get('status')}"[:200],
+                "pitfall_note": str(res.get("error") or "; ".join(str(x) for x in (res.get("failures") or [])))[:200],
+                "spend_micros": 0,
+                "paid_micros": 0,
+            }
+
+        if op == "devour":
+            d_mode = str(params.get("mode") or raw.get("mode") or params.get("subcommand") or "targets").strip()
+            res = self.devour(mode=d_mode, params=params)
+            return {
+                "outcome": str(res.get("outcome") or ("ok" if res.get("ok") else "fail")),
+                "output": res,
+                "did": f"factory devour({d_mode}) -> {res.get('status')} (swallowed={res.get('swallowed', 0)})"[:200],
+                "pitfall_note": str(res.get("error") or "")[:200],
+                "spend_micros": 0,
+                "paid_micros": 0,
+            }
+
+        if op == "watch":
+            w_act = str(params.get("watch_action") or raw.get("watch_action") or params.get("action") or raw.get("sub_op") or "list").strip()
+            res = self.watch(action=w_act, params=params)
+            return {
+                "outcome": str(res.get("outcome") or ("ok" if res.get("ok") else "fail")),
+                "output": res,
+                "did": f"factory watch({w_act}) -> {res.get('status')}"[:200],
+                "pitfall_note": str(res.get("error") or "")[:200],
+                "spend_micros": 0,
+                "paid_micros": 0,
+            }
+
+        if op == "bench":
+            res = self.bench(
+                batch_size=int(params.get("batch_size", raw.get("batch_size", 6))),
+                predicate_evals=int(params.get("predicate_evals", raw.get("predicate_evals", 1000))),
+                out_path=str(params.get("out_path") or raw.get("out_path") or ""),
+            )
+            return {
+                "outcome": str(res.get("outcome") or ("ok" if res.get("ok") else "fail")),
+                "output": res,
+                "did": f"factory bench -> {res.get('status')} (reduction={res.get('token_reduction_pct', 0)}%)"[:200],
+                "pitfall_note": str(res.get("error") or "")[:200],
+                "spend_micros": 0,
+                "paid_micros": 0,
+            }
 
         if op == "workbench":
             wb_op = str(
@@ -1832,17 +2520,7 @@ finally:
                 "outcome": "fail",
                 "status": "UNKNOWN_FACTORY_OP",
                 "op": op,
-                "valid_ops": [
-                    "discover",
-                    "swallow",
-                    "submit_custom_driver",
-                    "promote_public",
-                    "list_dynamic",
-                    "remove_dynamic",
-                    "workbench",
-                    "crystallize",
-                    "code_exec",
-                ],
+                "valid_ops": all_valid_ops,
                 "paid_micros": 0,
             },
             "did": f"unknown factory op {op}",

@@ -58,7 +58,17 @@ _DISALLOWED_FILE_NAMES = frozenset({
 })
 _DISALLOWED_EXTS = frozenset({".db", ".sqlite", ".sqlite3", ".enc", ".key", ".apk"})
 
-_SKIP_SCAN_DIRS = frozenset({".git", "__pycache__", ".pytest_cache", ".umcp_cli_state", ".swallow_cli_state"})
+_SKIP_SCAN_DIRS = frozenset({
+    ".git",
+    "__pycache__",
+    ".pytest_cache",
+    ".umcp_cli_state",
+    ".swallow_cli_state",
+    ".devour_catalog",
+    ".watch_state",
+    "build",
+    "dist",
+})
 
 
 def _luhn_ok(digits: str) -> bool:

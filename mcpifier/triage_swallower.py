@@ -310,20 +310,79 @@ def _load_python_module_safe(path: Path) -> Any:
     return module
 
 
+_DEEP_PROTOCOL_SCHEMES: tuple[str, ...] = (
+    "grpc://",
+    "grpcs://",
+    "docker://",
+    "postgres://",
+    "postgresql://",
+    "mysql://",
+    "redis://",
+    "ssh://",
+    "unix://",
+    "localproc://",
+)
+_REALITY_IOT_SCHEMES: tuple[str, ...] = (
+    "iot://",
+    "hass://",
+    "mqtt://",
+    "ble://",
+    "onvif://",
+    "serial://",
+)
+_SENSITIVE_QUERY_KEYS: frozenset[str] = frozenset(
+    {"password", "passwd", "pwd", "token", "access_token", "auth_token", "api_key", "apikey", "secret"}
+)
+
+
+def _sanitize_uri_credentials(raw: str) -> str:
+    """Strip inline URI passwords and sensitive query parameters before logging or persisting manifests."""
+    text = str(raw or "")
+    if "://" not in text:
+        return text
+    try:
+        parsed = urllib.parse.urlsplit(text)
+    except Exception:
+        return text
+    netloc = parsed.netloc or ""
+    changed = False
+    if "@" in netloc:
+        userinfo, hostport = netloc.rsplit("@", 1)
+        if ":" in userinfo:
+            user = userinfo.split(":", 1)[0]
+            netloc = f"{user}@{hostport}" if user else hostport
+            changed = True
+    query = parsed.query or ""
+    if query:
+        pairs = urllib.parse.parse_qsl(query, keep_blank_values=True)
+        clean_pairs: list[tuple[str, str]] = []
+        for k, v in pairs:
+            if k.strip().lower() in _SENSITIVE_QUERY_KEYS and v:
+                changed = True
+                continue
+            clean_pairs.append((k, v))
+        if changed:
+            query = urllib.parse.urlencode(clean_pairs)
+    if not changed:
+        return text
+    return urllib.parse.urlunsplit((parsed.scheme, netloc, parsed.path, query, parsed.fragment))
+
+
 def _derive_cap_id(target: str, explicit_cap_id: str = "") -> str:
     if explicit_cap_id.strip():
         return _SAFE_SLUG_RE.sub("-", explicit_cap_id.strip().lower()).strip("-") or "cap-target"
-    parsed = urllib.parse.urlparse(target)
+    safe_target = _sanitize_uri_credentials(target)
+    parsed = urllib.parse.urlparse(safe_target)
     if parsed.scheme in ("http", "https") and parsed.netloc:
         raw = f"{parsed.netloc}{parsed.path}".strip("/")
-    elif ":" in target and not Path(target).exists():
-        raw = target.split(":", 1)[1]
+    elif ":" in safe_target and not Path(safe_target).exists():
+        raw = safe_target.split(":", 1)[1]
     else:
-        p = Path(os.path.expanduser(target))
-        raw = p.stem or p.name or target
+        p = Path(os.path.expanduser(safe_target))
+        raw = p.stem or p.name or safe_target
     slug = _SAFE_SLUG_RE.sub("-", raw.lower()).strip("-._")
     if not slug:
-        slug = "cap-" + hashlib.sha256(target.encode("utf-8")).hexdigest()[:10]
+        slug = "cap-" + hashlib.sha256(safe_target.encode("utf-8")).hexdigest()[:10]
     return slug[:96]
 
 
@@ -429,6 +488,40 @@ def classify_target(
         )
 
     # 1. Explicit device / protocol / package schemes (checked before filesystem/PATH)
+    engine_hint = str(h.get("engine") or "").strip().lower()
+    if lower.startswith(_DEEP_PROTOCOL_SCHEMES) or engine_hint == "deep_protocols":
+        proto_scheme = lower.split("://", 1)[0] if "://" in lower else "deep_protocols"
+        is_local_proto = proto_scheme in ("localproc", "docker", "unix")
+        proto_surface = (
+            "S6_LOCAL_DB_PLIST"
+            if proto_scheme in ("postgres", "postgresql", "mysql", "redis", "unix", "localproc")
+            else ("S2_OPENAPI_SCHEMA" if proto_scheme in ("grpc", "grpcs") else "S1_CLI")
+        )
+        return _make_triage(
+            raw,
+            proto_surface,
+            confidence=0.97,
+            reasons=[f"deep protocol scheme ({proto_scheme})"],
+            hints={**h, "engine": engine_hint or "deep_protocols", "protocol_scheme": proto_scheme},
+            t0=t0,
+            preferred_tier="D1_CLI_LOCAL" if is_local_proto else "D2_HEADLESS_HTTP",
+            fallback_tier="D1_LOCAL_SNAPSHOT" if is_local_proto else "D1_CLI_LOCAL",
+        )
+
+    if lower.startswith(_REALITY_IOT_SCHEMES) or engine_hint == "reality_iot":
+        iot_scheme = lower.split("://", 1)[0] if "://" in lower else "reality_iot"
+        is_net_iot = iot_scheme in ("hass", "mqtt", "onvif")
+        return _make_triage(
+            raw,
+            "S3_PUBLIC_HTTP" if is_net_iot else "S6_LOCAL_DB_PLIST",
+            confidence=0.97,
+            reasons=[f"reality IoT hardware/LAN scheme ({iot_scheme})"],
+            hints={**h, "engine": engine_hint or "reality_iot", "iot_scheme": iot_scheme},
+            t0=t0,
+            preferred_tier="D2_HEADLESS_HTTP" if is_net_iot else "D1_LOCAL_SNAPSHOT",
+            fallback_tier="D1_CLI_LOCAL",
+        )
+
     if lower.startswith(("opencli://", "browser://", "bb://", "cdp://")):
         return _make_triage(
             raw,
@@ -2102,7 +2195,9 @@ def swallow_target(
     t_compile_ms = round((time.perf_counter() - compile_t0) * 1000.0, 3)
 
     # Record initial timings before writing cap.manifest.json
-    manifest.metadata["triage"] = triage.to_dict()
+    triage_meta = triage.to_dict()
+    triage_meta["target"] = _sanitize_uri_credentials(str(triage_meta.get("target") or ""))
+    manifest.metadata["triage"] = triage_meta
     manifest.metadata["organ_id"] = organ.organ_id
     if roster_str:
         manifest.metadata["roster"] = roster_str

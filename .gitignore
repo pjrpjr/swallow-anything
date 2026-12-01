@@ -21,6 +21,8 @@ packages/
 runtime/logs/
 runtime/edge_state/
 runtime/.umcp_cli_state/
+runtime/.devour_catalog/
+runtime/.watch_state/
 .swallow_cli_state/
 *.db
 *.sqlite

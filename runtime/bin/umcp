@@ -1,14 +1,21 @@
 #!/usr/bin/env python3
-"""Unified JSON CLI for Swallow-Anything V2 (`umcp` / `swallow`).
+"""Unified JSON CLI for Swallow-Anything V3 (`umcp` / `swallow`).
 
 Subcommands:
-  umcp list                                             List all static & dynamic capabilities
-  umcp search <query> [--surface S] [--include-schema]  Search static + dynamic + OpenCLI index
-  umcp workbench <op> [--json '{...}' | --flags]        Run SwallowWorkbench Zone A primitives
-  umcp crystallize <mode> <cap_id> --json '{...}'       Compile & hot-mount permanent 0-token cap
-  umcp code "<python>" [--file path.py] [--read-only]   Execute bounded Code Mode Python workflow
-  umcp serve-codemode [--stdio | --http 8765]           Serve 4-tool (<4KB) Code Mode MCP server
-  umcp <cap_id> [discover | read <uri> | <tool> ...]    Execute any swallowed capability directly
+  swallow list                                              List all static & dynamic capabilities
+  swallow search <query> [--surface S] [--include-schema]   Search static + dynamic + Arsenal + OpenCLI index
+  swallow workbench <op> [--json '{...}' | --flags]         Run SwallowWorkbench Zone A primitives
+  swallow crystallize <mode> <cap_id> --json '{...}'        Compile & hot-mount permanent 0-token cap
+  swallow code "<python>" [--file path.py] [--read-only]    Execute bounded Code Mode Python workflow
+  swallow serve-codemode [--stdio | --http 8765]            Serve 4-tool (<4KB) Code Mode MCP server
+  swallow record [web|mitm|mac|compile] ...                 Watch-Me-Once ShadowRecorder & causal compiler
+  swallow extract-app <path> [--cap-id ...]                 Static APK/ASAR/Mach-O API extractor & compiler
+  swallow devour [mac-apps|phone-apps|docs|github-org|arsenal|targets] ...  Concurrent batch swallower
+  swallow watch [add|list|remove|test|run-once|start|logs|plist] ...        0-token 24/7 ReactiveWatcher
+  swallow ui [--port 8765] [--no-browser]                   Zero-dependency real-time Web Console
+  swallow setup [--clients ...] [--apply]                   One-click AI client MCP injector (dry-run default)
+  swallow bench [--out ...]                                 Reproducible offline V3 benchmark suite
+  swallow <cap_id> [discover | read <uri> | <tool> ...]     Execute any swallowed capability directly
 """
 
 from __future__ import annotations
@@ -386,6 +393,377 @@ def _cmd_serve_codemode(rest: list[str]) -> int:
     return int(codemode_main(rest))
 
 
+def _cmd_record(rest: list[str]) -> int:
+    from runtime.shadow_recorder import ShadowRecorder
+
+    if not rest or rest[0] in ("-h", "--help"):
+        return _emit({
+            "ok": True,
+            "usage": "swallow record <web|mitm|mac|compile> [--flags]",
+            "subcommands": {
+                "web": "swallow record web [--url URL] [--tab-match STR] [--port 9222] [--duration 8] [--har PATH] [--cap-id CID]",
+                "mitm": "swallow record mitm [--port 0] [--duration 10] [--har-in PATH] [--har-out PATH] [--cap-id CID]",
+                "mac": "swallow record mac <AppName> [--steps JSON] [--cap-id CID]",
+                "compile": "swallow record compile --file recording.json --cap-id CID [--mode auto] [--out DIR]",
+            },
+        })
+
+    sub = rest[0].strip().lower()
+    try:
+        flags, pos = _parse_generic_flags(rest[1:])
+    except Exception as exc:
+        return _emit({"ok": False, "error": f"Failed to parse record arguments: {exc}"}, exit_code=2)
+
+    rec = ShadowRecorder()
+    try:
+        if sub == "web":
+            url = str(flags.get("url") or (pos[0] if pos else "")).strip()
+            res = rec.record_web_session(
+                url=url,
+                tab_match=str(flags.get("tab_match") or ""),
+                port=int(flags.get("port") or 9222),
+                duration_sec=float(flags.get("duration") or flags.get("duration_sec") or 8.0),
+                use_spy_hook=not bool(flags.get("no_spy", False)),
+                har_path=str(flags.get("har") or flags.get("har_path") or ""),
+                filter_domain=str(flags.get("filter_domain") or ""),
+            )
+            if flags.get("cap_id") or flags.get("compile"):
+                cid = str(flags.get("cap_id") or "").strip() or "dyn_recorded_web"
+                res = rec.compile_recording_to_package(
+                    res,
+                    cid,
+                    title=str(flags.get("title") or ""),
+                    mode=str(flags.get("mode") or "auto"),
+                    out_dir=flags.get("out") or flags.get("out_dir") or None,
+                    emit_quad=not bool(flags.get("no_quad", False)),
+                )
+            return _emit(res, exit_code=0 if res.get("ok") else 1)
+
+        if sub == "mitm":
+            res = rec.record_mitmdump_session(
+                listen_port=int(flags.get("listen_port") or flags.get("port") or 0),
+                duration_sec=float(flags.get("duration") or flags.get("duration_sec") or 10.0),
+                har_out=str(flags.get("har_out") or ""),
+                har_in=str(flags.get("har_in") or flags.get("har") or (pos[0] if pos else "")),
+            )
+            if flags.get("cap_id") or flags.get("compile"):
+                cid = str(flags.get("cap_id") or "").strip() or "dyn_recorded_mitm"
+                res = rec.compile_recording_to_package(
+                    res,
+                    cid,
+                    title=str(flags.get("title") or ""),
+                    mode=str(flags.get("mode") or "auto"),
+                    out_dir=flags.get("out") or flags.get("out_dir") or None,
+                    emit_quad=not bool(flags.get("no_quad", False)),
+                )
+            return _emit(res, exit_code=0 if res.get("ok") else 1)
+
+        if sub == "mac":
+            app_name = str(flags.get("app") or flags.get("app_name") or (pos[0] if pos else "")).strip()
+            if not app_name:
+                return _emit({"ok": False, "error": "Provide macOS app name: swallow record mac <AppName>"}, exit_code=2)
+            steps = flags.get("steps") if isinstance(flags.get("steps"), list) else None
+            res = rec.record_mac_session(
+                app_name,
+                steps=steps,
+                snapshot_before=not bool(flags.get("no_snapshot", False)),
+            )
+            if flags.get("cap_id") or flags.get("compile"):
+                cid = str(flags.get("cap_id") or "").strip() or "dyn_recorded_mac"
+                res = rec.compile_recording_to_package(
+                    res,
+                    cid,
+                    title=str(flags.get("title") or ""),
+                    mode=str(flags.get("mode") or "auto"),
+                    out_dir=flags.get("out") or flags.get("out_dir") or None,
+                    emit_quad=not bool(flags.get("no_quad", False)),
+                )
+            return _emit(res, exit_code=0 if res.get("ok") else 1)
+
+        if sub == "compile":
+            cap_id = str(flags.pop("cap_id", "") or (pos[0] if pos else "")).strip()
+            if not cap_id:
+                return _emit({"ok": False, "error": "Provide --cap-id <cap_id>"}, exit_code=2)
+            recording_obj = flags.get("recording") if isinstance(flags.get("recording"), dict) else flags
+            res = rec.compile_recording_to_package(
+                recording_obj,
+                cap_id,
+                title=str(flags.get("title") or ""),
+                mode=str(flags.get("mode") or "auto"),
+                out_dir=flags.get("out") or flags.get("out_dir") or None,
+                emit_quad=not bool(flags.get("no_quad", False)),
+            )
+            return _emit(res, exit_code=0 if res.get("ok") else 1)
+
+        return _emit({"ok": False, "error": f"Unknown record subcommand: {sub!r}"}, exit_code=2)
+    except Exception as exc:
+        return _emit({"ok": False, "subcommand": sub, "error": f"{type(exc).__name__}: {exc}"}, exit_code=1)
+
+
+def _cmd_extract_app(rest: list[str]) -> int:
+    from runtime.app_api_extractor import crystallize_app_apis, extract_app_apis
+
+    if not rest or rest[0] in ("-h", "--help"):
+        return _emit({
+            "ok": True,
+            "usage": "swallow extract-app <path> [--cap-id CID] [--title T] [--base-url URL] [--out DIR] [--no-jadx] [--max-endpoints 40]",
+        })
+    try:
+        flags, pos = _parse_generic_flags(rest)
+    except Exception as exc:
+        return _emit({"ok": False, "error": f"Failed to parse extract-app arguments: {exc}"}, exit_code=2)
+
+    target_path = str(flags.get("path") or flags.get("target") or (pos[0] if pos else "")).strip()
+    if not target_path:
+        return _emit({"ok": False, "error": "Provide a path to .apk, .asar, or .app"}, exit_code=2)
+
+    cap_id = str(flags.get("cap_id") or "").strip()
+    try:
+        if cap_id or flags.get("crystallize"):
+            eff_cid = cap_id or f"dyn_app_{Path(target_path).stem.lower()}"
+            res = crystallize_app_apis(
+                target_path,
+                eff_cid,
+                title=str(flags.get("title") or ""),
+                base_url=str(flags.get("base_url") or ""),
+                out_dir=flags.get("out") or flags.get("out_dir") or None,
+                emit_quad=not bool(flags.get("no_quad", False)),
+            )
+        else:
+            res = extract_app_apis(
+                target_path,
+                max_endpoints=int(flags.get("max_endpoints") or 40),
+                use_jadx=not bool(flags.get("no_jadx", False)),
+            )
+        return _emit(res, exit_code=0 if res.get("ok") else 1)
+    except Exception as exc:
+        return _emit({"ok": False, "target_path": target_path, "error": f"{type(exc).__name__}: {exc}"}, exit_code=1)
+
+
+def _cmd_devour(rest: list[str]) -> int:
+    from runtime.mass_devourer import MassDevourer
+
+    if not rest or rest[0] in ("-h", "--help"):
+        return _emit({
+            "ok": True,
+            "usage": "swallow devour <mac-apps|phone-apps|docs|github-org|arsenal|targets> [--flags]",
+            "modes": ["mac-apps", "phone-apps", "docs", "github-org", "arsenal", "targets"],
+        })
+
+    sub = rest[0].strip().lower().replace("_", "-")
+    try:
+        flags, pos = _parse_generic_flags(rest[1:])
+    except Exception as exc:
+        return _emit({"ok": False, "error": f"Failed to parse devour arguments: {exc}"}, exit_code=2)
+
+    md = MassDevourer()
+    out_dir = flags.get("out") or flags.get("out_dir") or None
+    max_workers = int(flags["max_workers"]) if flags.get("max_workers") else None
+    try:
+        if sub == "mac-apps":
+            raw_dirs = flags.get("app_dirs")
+            app_dirs = [s.strip() for s in raw_dirs.split(",") if s.strip()] if isinstance(raw_dirs, str) else raw_dirs
+            res = md.devour_mac_apps(
+                limit=int(flags.get("limit") or 25),
+                app_dirs=app_dirs,
+                budget_sec=float(flags.get("budget_sec") or 50.0),
+                swallow_top=int(flags.get("swallow_top") or 10),
+                out_dir=out_dir,
+                max_workers=max_workers,
+            )
+        elif sub == "phone-apps":
+            res = md.devour_phone_apps(
+                limit=int(flags.get("limit") or 25),
+                budget_sec=float(flags.get("budget_sec") or 30.0),
+                serial=str(flags.get("serial") or ""),
+                out_dir=out_dir,
+                max_workers=max_workers,
+            )
+        elif sub == "docs":
+            root_url = str(flags.get("url") or flags.get("root_url") or (pos[0] if pos else "")).strip()
+            if not root_url:
+                return _emit({"ok": False, "error": "Provide root URL: swallow devour docs <url>"}, exit_code=2)
+            res = md.devour_docs_site(
+                root_url,
+                limit=int(flags.get("limit") or 15),
+                budget_sec=float(flags.get("budget_sec") or 45.0),
+                out_dir=out_dir,
+                max_workers=max_workers,
+            )
+        elif sub == "github-org":
+            org = str(flags.get("org") or (pos[0] if pos else "")).strip()
+            if not org:
+                return _emit({"ok": False, "error": "Provide GitHub org: swallow devour github-org <org>"}, exit_code=2)
+            res = md.devour_github_org(
+                org,
+                limit=int(flags.get("limit") or 10),
+                budget_sec=float(flags.get("budget_sec") or 45.0),
+                out_dir=out_dir,
+                max_workers=max_workers,
+            )
+        elif sub == "arsenal":
+            query = str(flags.get("query") or " ".join(pos)).strip()
+            res = md.devour_arsenal(
+                query=query,
+                limit=int(flags.get("limit") or 150),
+                out_dir=out_dir,
+            )
+        elif sub == "targets":
+            tgts: list[str] = list(pos)
+            raw_t = flags.get("targets")
+            if isinstance(raw_t, str):
+                tgts.extend(t.strip() for t in raw_t.split(",") if t.strip())
+            elif isinstance(raw_t, list):
+                tgts.extend(str(t) for t in raw_t if str(t).strip())
+            if not tgts:
+                return _emit({"ok": False, "error": "Provide targets: swallow devour targets <t1> <t2> ..."}, exit_code=2)
+            res = md.devour_targets(
+                tgts,
+                max_workers=max_workers,
+                budget_sec=float(flags.get("budget_sec") or 55.0),
+                out_dir=out_dir,
+                probe_io=bool(flags.get("probe_io", False)),
+            )
+        else:
+            return _emit({"ok": False, "error": f"Unknown devour mode: {sub!r}"}, exit_code=2)
+        return _emit(res, exit_code=0 if res.get("ok") else 1)
+    except Exception as exc:
+        return _emit({"ok": False, "mode": sub, "error": f"{type(exc).__name__}: {exc}"}, exit_code=1)
+
+
+def _cmd_watch(rest: list[str]) -> int:
+    import signal as _sig
+    import time as _time
+    from runtime.code_mode_mcp import CodeModeEngine
+    from runtime.reactive_watcher import ReactiveWatcher, evaluate_predicate
+
+    if not rest or rest[0] in ("-h", "--help"):
+        return _emit({
+            "ok": True,
+            "usage": "swallow watch <add|list|remove|enable|disable|test|run-once|start|logs|plist> [--flags]",
+            "subcommands": ["add", "list", "remove", "enable", "disable", "test", "run-once", "start", "logs", "plist"],
+        })
+
+    sub = rest[0].strip().lower().replace("_", "-")
+    try:
+        flags, pos = _parse_generic_flags(rest[1:])
+    except Exception as exc:
+        return _emit({"ok": False, "error": f"Failed to parse watch arguments: {exc}"}, exit_code=2)
+
+    state_dir = flags.pop("state_dir", None)
+    eng = CodeModeEngine(dynamic_dir=DYNAMIC_DIR)
+    watcher = ReactiveWatcher(state_dir=state_dir, code_engine=eng)
+    try:
+        if sub == "list":
+            rules = watcher.list_rules()
+            return _emit({"ok": True, "count": len(rules), "rules": rules})
+
+        if sub == "add":
+            rule_obj = flags.get("rule") if isinstance(flags.get("rule"), dict) else flags
+            added = watcher.add_rule(rule_obj)
+            return _emit({"ok": True, "rule": added})
+
+        if sub in ("remove", "delete"):
+            rid = str(flags.get("rule_id") or flags.get("id") or (pos[0] if pos else "")).strip()
+            if not rid:
+                return _emit({"ok": False, "error": "Provide rule_id: swallow watch remove <rule_id>"}, exit_code=2)
+            removed = watcher.remove_rule(rid)
+            return _emit({"ok": bool(removed), "rule_id": rid, "removed": bool(removed)}, exit_code=0 if removed else 1)
+
+        if sub in ("enable", "disable"):
+            rid = str(flags.get("rule_id") or flags.get("id") or (pos[0] if pos else "")).strip()
+            if not rid:
+                return _emit({"ok": False, "error": f"Provide rule_id: swallow watch {sub} <rule_id>"}, exit_code=2)
+            updated = watcher.set_enabled(rid, sub == "enable")
+            return _emit({"ok": True, "rule": updated})
+
+        if sub == "test":
+            rid = str(flags.get("rule_id") or flags.get("id") or (pos[0] if pos else "")).strip()
+            if rid:
+                res = watcher.test_rule(
+                    rid,
+                    sample_event=flags.get("sample_event"),
+                    prev_payload=flags.get("prev_payload"),
+                    execute_action=not bool(flags.get("no_execute", False)),
+                )
+                return _emit({"ok": bool(res.get("ok", True)), **res}, exit_code=0 if res.get("ok", True) else 1)
+            if isinstance(flags.get("predicate"), dict):
+                matched, reason = evaluate_predicate(
+                    flags["predicate"],
+                    flags.get("payload"),
+                    prev_payload=flags.get("prev_payload"),
+                )
+                return _emit({"ok": True, "matched": bool(matched), "reason": str(reason), "llm_tokens_used": 0})
+            return _emit({"ok": False, "error": "Provide <rule_id> or --predicate '{...}' --payload '{...}'"}, exit_code=2)
+
+        if sub in ("run-once", "tick"):
+            res = watcher.tick(force=bool(flags.get("force", False)))
+            return _emit({"ok": True, **res})
+
+        if sub in ("logs", "events"):
+            limit = int(flags.get("limit") or 30)
+            rid = str(flags.get("rule_id") or (pos[0] if pos else "")).strip()
+            evts = watcher.tail_events(limit=limit, rule_id=rid)
+            return _emit({"ok": True, "count": len(evts), "events": evts})
+
+        if sub == "plist":
+            label = str(flags.get("label") or "com.causal.swallow-watch")
+            wport = int(flags.get("webhook_port") or flags.get("port") or 8766)
+            xml_txt = watcher.generate_launchd_plist(label=label, webhook_port=wport)
+            out_p = str(flags.get("out") or "").strip()
+            if out_p:
+                Path(out_p).expanduser().resolve().write_text(xml_txt, encoding="utf-8")
+                return _emit({"ok": True, "label": label, "saved_to": str(Path(out_p).expanduser().resolve())})
+            if flags.get("raw"):
+                print(xml_txt)
+                return 0
+            return _emit({"ok": True, "label": label, "webhook_port": wport, "plist_xml": xml_txt})
+
+        if sub == "start":
+            wport = int(flags.get("webhook_port") or flags.get("port") or 8766)
+            whost = str(flags.get("host") or "127.0.0.1")
+            tick_sec = float(flags.get("tick_interval") or flags.get("interval") or 1.0)
+            info = watcher.start_daemon(webhook_port=wport, webhook_host=whost, tick_interval_sec=tick_sec)
+            print(json.dumps({"ok": True, **info}, ensure_ascii=False), flush=True)
+            stop_flag = {"stop": False}
+
+            def _on_sig(_signum: int, _frame: Any) -> None:
+                stop_flag["stop"] = True
+
+            _sig.signal(_sig.SIGINT, _on_sig)
+            _sig.signal(_sig.SIGTERM, _on_sig)
+            try:
+                while not stop_flag["stop"]:
+                    _time.sleep(0.25)
+            finally:
+                watcher.stop_daemon()
+            return 0
+
+        return _emit({"ok": False, "error": f"Unknown watch subcommand: {sub!r}"}, exit_code=2)
+    except Exception as exc:
+        return _emit({"ok": False, "subcommand": sub, "error": f"{type(exc).__name__}: {exc}"}, exit_code=1)
+    finally:
+        eng.close()
+
+
+def _cmd_ui(rest: list[str]) -> int:
+    from runtime.web_console import main as ui_main
+
+    return int(ui_main(rest))
+
+
+def _cmd_setup(rest: list[str]) -> int:
+    from runtime.client_setup import main as setup_main
+
+    return int(setup_main(rest))
+
+
+def _cmd_bench(rest: list[str]) -> int:
+    from runtime.benchmark_suite import main as bench_main
+
+    return int(bench_main(rest))
+
+
 def main(argv: list[str]) -> int:
     if argv:
         sub0 = argv[0]
@@ -399,6 +777,20 @@ def main(argv: list[str]) -> int:
             return _cmd_code(argv[1:])
         if sub0 == "serve-codemode":
             return _cmd_serve_codemode(argv[1:])
+        if sub0 == "record":
+            return _cmd_record(argv[1:])
+        if sub0 == "extract-app":
+            return _cmd_extract_app(argv[1:])
+        if sub0 == "devour":
+            return _cmd_devour(argv[1:])
+        if sub0 == "watch":
+            return _cmd_watch(argv[1:])
+        if sub0 == "ui":
+            return _cmd_ui(argv[1:])
+        if sub0 == "setup":
+            return _cmd_setup(argv[1:])
+        if sub0 == "bench":
+            return _cmd_bench(argv[1:])
 
     pkgs = _discover_packages()
     if not argv or argv[0] in ("-h", "--help", "list"):
@@ -427,6 +819,13 @@ def main(argv: list[str]) -> int:
                 "crystallize <mode> <cap_id> --json '{...}'",
                 'code "<python snippet>" [--file script.py] [--read-only] [--timeout 30]',
                 "serve-codemode [--stdio | --http 8765]",
+                "record [web|mitm|mac|compile] [--flags]",
+                "extract-app <path> [--cap-id CID]",
+                "devour [mac-apps|phone-apps|docs|github-org|arsenal|targets] [--flags]",
+                "watch [add|list|remove|test|run-once|start|logs|plist] [--flags]",
+                "ui [--port 8765] [--no-browser]",
+                "setup [--clients ...] [--apply]",
+                "bench [--out PATH]",
                 "<cap_id> [discover | read <uri> | <tool> ...]",
             ]
         return _emit(payload)

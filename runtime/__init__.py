@@ -1,1 +1,1 @@
-"""Swallow-Anything V2 runtime: Workbench, Crystallizer, Code-Mode MCP, Quad Emitter."""
+"""Swallow-Anything v3.0.0 Apex Overdrive runtime: Workbench, Crystallizer, ShadowRecorder, MassDevourer, ReactiveWatcher, WebConsole, ClientSetup, BenchmarkSuite & Code-Mode MCP."""

@@ -43,6 +43,7 @@ if str(PROJ_ROOT) not in sys.path:
 from mcpifier.cap_ir import (  # noqa: E402
     CapIRError,
     ensure_dir_0700,
+    now_utc_iso,
     scrub_outbound,
     scrub_string_secrets,
 )
@@ -165,13 +166,19 @@ def _infer_surface(origin: str, source_kind: str, cap_id: str, target_ref: str) 
     tref = target_ref.lower()
     if origin == "opencli":
         return "opencli"
+    if origin == "arsenal" or sk == "tech_arsenal_hub" or cid.startswith("arsenal_"):
+        return "arsenal"
+    if sk in ("deep_protocol", "grpc", "docker", "postgres", "mysql", "redis", "ssh", "unix", "localproc") or tref.startswith(("grpc://", "grpcs://", "docker://", "postgres://", "postgresql://", "mysql://", "redis://", "ssh://", "unix://", "localproc://")):
+        return "deep_protocol"
+    if sk in ("reality_iot", "iot", "hass", "mqtt", "ble", "onvif", "serial") or tref.startswith(("iot://", "hass://", "mqtt://", "ble://", "onvif://", "serial://")):
+        return "reality_iot"
     if sk in ("workflow", "composed_workflow") or "workflow" in sk:
         return "workflow"
     if sk in ("android_pinky", "phone_control", "apk", "mobile_h5") or cid.startswith("s10_") or tref.startswith(("adb://", "pinky://", "phone://")):
         return "phone"
     if sk in ("mac_app", "mac_ax_surface", "agent_desktop_ax", "mac_jxa", "semantic_macro_local", "asar_electron") or cid.startswith(("s7_", "s8_", "s9_")) or tref.startswith(("desktop://", "app://", "jxa://", "shortcut://")):
         return "mac"
-    if sk in ("main_world_rpc", "agent_browser_live", "swallowed_spa", "web_html", "web_spa", "opencli_adapter") or cid.startswith(("s3_", "s4_", "s5_")) or tref.startswith(("browser://", "cdp://", "bb://", "opencli://")):
+    if sk in ("main_world_rpc", "agent_browser_live", "swallowed_spa", "web_html", "web_spa", "opencli_adapter", "mitm_traffic", "app_static_extract") or cid.startswith(("s3_", "s4_", "s5_")) or tref.startswith(("browser://", "cdp://", "bb://", "opencli://")):
         return "web"
     if sk in ("sqlite", "plist", "protobuf", "doh", "websocket", "sse", "parquet", "wire_binary") or cid.startswith("s6_"):
         return "wire"
@@ -387,6 +394,20 @@ class _UmcpSandboxProxy:
         self._begin_call()
         return self._engine.discover_capability(str(cap_id))
 
+    def arsenal(
+        self,
+        cap_id_or_slug: str,
+        tool: str = "",
+        args: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        self._begin_call()
+        return self._engine.invoke_arsenal(
+            str(cap_id_or_slug),
+            tool=str(tool or ""),
+            args=dict(args or {}),
+            allow_writes=self._allow_writes,
+        )
+
     def parallel(self, calls: Sequence[Any], *, max_workers: int = 6) -> list[dict[str, Any]]:
         """Execute a list of `(cap_id, tool, args)` tuples or dicts concurrently, preserving order."""
         items = list(calls or [])
@@ -401,6 +422,12 @@ class _UmcpSandboxProxy:
                     return self.read(str(item.get("cap_id") or ""), str(item.get("uri") or ""))
                 if op_kind == "workbench":
                     return self.workbench(str(item.get("workbench_op") or item.get("action") or ""), item.get("params"))
+                if op_kind == "arsenal":
+                    return self.arsenal(
+                        str(item.get("cap_id") or item.get("slug") or ""),
+                        str(item.get("tool") or ""),
+                        item.get("args") if isinstance(item.get("args"), Mapping) else {},
+                    )
                 return self.call(
                     str(item.get("cap_id") or ""),
                     str(item.get("tool") or ""),
@@ -434,6 +461,7 @@ class CodeModeEngine:
         dynamic_dir: Path | str | None = None,
         factory: Any = None,
         workbench: Any = None,
+        arsenal: Any = None,
         public_safe_only: bool = False,
         state_root: Path | str | None = None,
         max_cached_shells: int = 16,
@@ -441,11 +469,20 @@ class CodeModeEngine:
         env_dyn = os.environ.get("UMCP_DYNAMIC_DIR")
         self.dynamic_dir = Path(dynamic_dir) if dynamic_dir else (Path(env_dyn) if env_dyn else (PROJ_ROOT / "packages" / "dynamic"))
         self.public_safe_only = bool(public_safe_only)
-        self.state_root = ensure_dir_0700(
-            Path(state_root) if state_root else (PROJ_ROOT / "runtime" / ".umcp_cli_state")
-        )
+        if state_root:
+            self.state_root = ensure_dir_0700(Path(state_root))
+        else:
+            env_state = os.environ.get("SWALLOW_STATE_DIR", "").strip()
+            if env_state:
+                self.state_root = ensure_dir_0700(Path(env_state).expanduser())
+            else:
+                try:
+                    self.state_root = ensure_dir_0700(PROJ_ROOT / "runtime" / ".umcp_cli_state")
+                except OSError:
+                    self.state_root = ensure_dir_0700(Path.home() / ".swallow-anything" / "cli_state")
         self._factory = factory
         self._workbench = workbench
+        self._arsenal = arsenal
         self._max_cached_shells = max(4, int(max_cached_shells))
         self._shell_cache: OrderedDict[tuple[str, bool, bool], tuple[LoadedCapPackage, threading.RLock, int]] = OrderedDict()
         self._manifest_cache: dict[str, tuple[int, dict[str, Any]]] = {}
@@ -465,6 +502,58 @@ class CodeModeEngine:
 
             self._factory = HotSwallowFactory(dynamic_dir=self.dynamic_dir)
         return self._factory
+
+    def _get_arsenal(self) -> Any:
+        if self._arsenal is None:
+            try:
+                from runtime.arsenal_bridge import ArsenalBridge
+
+                self._arsenal = ArsenalBridge()
+            except Exception:
+                return None
+        return self._arsenal
+
+    def list_arsenal_organs(self, query: str = "", *, limit: int = 200) -> list[dict[str, Any]]:
+        bridge = self._get_arsenal()
+        if bridge is None:
+            return []
+        try:
+            items = bridge.list_organs(query=query, limit=limit)
+            return list(items) if isinstance(items, list) else []
+        except Exception:
+            return []
+
+    def invoke_arsenal(
+        self,
+        cap_id_or_slug: str,
+        *,
+        tool: str = "",
+        args: Mapping[str, Any] | None = None,
+        allow_writes: bool = True,
+    ) -> dict[str, Any]:
+        if self.public_safe_only:
+            return {
+                "ok": False,
+                "status": "OWNER_PRIVATE_ONLY",
+                "error": "ArsenalBridge invocation is Zone A owner-private only",
+            }
+        bridge = self._get_arsenal()
+        if bridge is None:
+            return {
+                "ok": False,
+                "status": "ARSENAL_UNAVAILABLE",
+                "error": "ArsenalBridge is not available on this host",
+            }
+        try:
+            res = bridge.invoke(str(cap_id_or_slug), tool=str(tool or ""), args=dict(args or {}))
+        except Exception as exc:
+            res = {
+                "ok": False,
+                "status": "ARSENAL_ERROR",
+                "cap_id": str(cap_id_or_slug),
+                "error": f"{type(exc).__name__}: {exc}",
+            }
+        return scrub_outbound(res, scrub_pii=False)
 
     def discover_packages(self) -> dict[str, tuple[Path, str]]:
         """Discover all dynamic + static packages keyed by `cap_id -> (pkg_dir, origin)`."""
@@ -803,6 +892,73 @@ class CodeModeEngine:
                     },
                 ))
 
+        # Include ArsenalBridge organs (zero-copy tech-arsenal-hub) when surface is empty or matches arsenal
+        include_arsenal = (not surf_filter) or any(k in surf_filter for k in ("arsenal", "organ", "hub"))
+        arsenal_total = 0
+        if include_arsenal and not self.public_safe_only:
+            arsenal_all = self.list_arsenal_organs(limit=500)
+            arsenal_total = len(arsenal_all)
+            for aitem in arsenal_all:
+                if not isinstance(aitem, Mapping):
+                    continue
+                acid = str(aitem.get("cap_id") or "").strip()
+                if not acid:
+                    continue
+                atitle = str(aitem.get("title") or acid)
+                adesc = str(aitem.get("description") or "")
+                acat = str(aitem.get("category") or "")
+                atools_raw = aitem.get("tools") or []
+                atool_names = [
+                    str(t.get("name") or "") if isinstance(t, Mapping) else str(t)
+                    for t in atools_raw
+                ]
+                atool_names = [t for t in atool_names if t]
+                if not q_tokens:
+                    if surf_filter in ("arsenal", "organ", "tech_arsenal_hub"):
+                        ascore = 9.0
+                    else:
+                        continue
+                else:
+                    acid_l = acid.lower()
+                    atitle_l = atitle.lower()
+                    atools_l = " ".join(atool_names).lower()
+                    ahay = f"{acid_l} {atitle_l} {adesc.lower()} {acat.lower()} {atools_l} arsenal"
+                    matched_tokens = 0
+                    ascore = 0.0
+                    for tok in q_tokens:
+                        if tok == acid_l or tok == acid_l.removeprefix("arsenal_"):
+                            ascore += 92.0
+                            matched_tokens += 1
+                        elif tok in acid_l:
+                            ascore += 40.0
+                            matched_tokens += 1
+                        elif tok in atools_l:
+                            ascore += 24.0
+                            matched_tokens += 1
+                        elif tok in atitle_l:
+                            ascore += 20.0
+                            matched_tokens += 1
+                        elif tok in ahay:
+                            ascore += 10.0
+                            matched_tokens += 1
+                    if matched_tokens == 0:
+                        continue
+                    if matched_tokens == len(q_tokens):
+                        ascore += 10.0
+                scored.append((
+                    ascore,
+                    {
+                        "cap_id": acid,
+                        "title": atitle[:140],
+                        "origin": "arsenal",
+                        "surface": "arsenal",
+                        "source_kind": "tech_arsenal_hub",
+                        "category": acat,
+                        "tools": atool_names[:15],
+                        "description": adesc[:160],
+                    },
+                ))
+
         scored.sort(key=lambda pair: (-pair[0], str(pair[1].get("cap_id") or "")))
         top_items = [it for _, it in scored[:eff_limit]]
         return scrub_outbound(
@@ -814,6 +970,7 @@ class CodeModeEngine:
                 "totals": {
                     "static": static_count,
                     "dynamic": dynamic_count,
+                    "arsenal_organs": arsenal_total,
                     "opencli_sites": len(opencli_sites_list),
                     "opencli_commands": opencli_cmd_count,
                 },
@@ -826,6 +983,15 @@ class CodeModeEngine:
         pkgs = self.discover_packages()
         hit = pkgs.get(cap_id)
         if hit is None:
+            if not self.public_safe_only and str(cap_id).startswith("arsenal_"):
+                bridge = self._get_arsenal()
+                if bridge is not None:
+                    organ = bridge.get_organ(cap_id)
+                    if organ:
+                        return scrub_outbound(
+                            {"ok": True, "origin": "arsenal", **organ},
+                            scrub_pii=False,
+                        )
             return {"ok": False, "error": f"Unknown cap_id {cap_id!r}"}
         pdir, origin = hit
         m = self._read_manifest_cached(pdir / "cap.manifest.json") or {}
@@ -943,6 +1109,9 @@ class CodeModeEngine:
             return self.discover_capability(cap_id)
         if clean_tool == "read_resource":
             return self.read_capability(cap_id, str((args or {}).get("uri") or ""))
+        pkgs = self.discover_packages()
+        if cap_id not in pkgs and str(cap_id).startswith("arsenal_"):
+            return self.invoke_arsenal(cap_id, tool=clean_tool, args=args, allow_writes=allow_writes)
         pkg, item_lock = self._get_package(cap_id, allow_writes=allow_writes)
         with item_lock:
             blocked = self._ensure_shell_ready(pkg)
@@ -1154,12 +1323,12 @@ def _build_meta_tools_list() -> list[dict[str, Any]]:
     return [
         {
             "name": "search_capabilities",
-            "description": "Search all static, dynamic, and OpenCLI capabilities by keyword/surface.",
+            "description": "Search static, dynamic, Arsenal, and OpenCLI capabilities by keyword/surface.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "query": {"type": "string", "default": "", "description": "Keyword filter"},
-                    "surface": {"type": "string", "default": "", "description": "web|mac|phone|wire|cli|openapi|opencli|dynamic|workflow"},
+                    "surface": {"type": "string", "default": "", "description": "web|mac|phone|wire|cli|openapi|opencli|arsenal|deep_protocol|reality_iot|dynamic|workflow"},
                     "include_schema": {"type": "boolean", "default": False, "description": "Include tool input schemas"},
                     "limit": {"type": "integer", "default": 15, "description": "Max results (1-100)"},
                 },
@@ -1168,7 +1337,7 @@ def _build_meta_tools_list() -> list[dict[str, Any]]:
         },
         {
             "name": "execute_workflow",
-            "description": "Run Python workflow using umcp.call/read/parallel/search/workbench + json/re/math/time.",
+            "description": "Run Python workflow using umcp.call/read/parallel/search/workbench/arsenal + json/re/math/time.",
             "inputSchema": {
                 "type": "object",
                 "required": ["code"],
@@ -1222,15 +1391,121 @@ def _build_meta_tools_list() -> list[dict[str, Any]]:
     ]
 
 
+class AsyncTaskManager:
+    """Bounded thread-pool manager for MCP Async Tasks (`pending` -> `running` -> `completed`|`failed`)."""
+
+    def __init__(self, *, max_workers: int = 4, max_tasks: int = 200, scrub_pii: bool = False) -> None:
+        self._pool = ThreadPoolExecutor(max_workers=max(1, int(max_workers)), thread_name_prefix="umcp-task")
+        self._max_tasks = max(16, int(max_tasks))
+        self._scrub_pii = bool(scrub_pii)
+        self._tasks: OrderedDict[str, dict[str, Any]] = OrderedDict()
+        self._lock = threading.RLock()
+
+    def _prune_locked(self) -> None:
+        while len(self._tasks) > self._max_tasks:
+            evict_id: str | None = None
+            for tid, rec in self._tasks.items():
+                if rec.get("status") in ("completed", "failed"):
+                    evict_id = tid
+                    break
+            if evict_id is None:
+                evict_id = next(iter(self._tasks))
+            self._tasks.pop(evict_id, None)
+
+    def create(
+        self,
+        kind: str,
+        runner: Callable[[], dict[str, Any]],
+        *,
+        meta: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        task_id = f"task_{secrets.token_hex(8)}"
+        created = now_utc_iso()
+        rec: dict[str, Any] = {
+            "task_id": task_id,
+            "kind": str(kind or "execute_workflow"),
+            "status": "pending",
+            "created_at": created,
+            "started_at": None,
+            "finished_at": None,
+            "elapsed_ms": None,
+            "result": None,
+            "error": None,
+            "meta": dict(meta or {}),
+        }
+        with self._lock:
+            self._tasks[task_id] = rec
+            self._prune_locked()
+            snapshot = dict(rec)
+
+        def _exec() -> None:
+            t0 = time.monotonic()
+            with self._lock:
+                cur = self._tasks.get(task_id)
+                if cur is not None:
+                    cur["status"] = "running"
+                    cur["started_at"] = now_utc_iso()
+            try:
+                res = runner()
+                elapsed_ms = round((time.monotonic() - t0) * 1000.0, 2)
+                clean_res = scrub_outbound(res, scrub_pii=self._scrub_pii)
+                ok_flag = bool(clean_res.get("ok", True)) if isinstance(clean_res, Mapping) else True
+                with self._lock:
+                    cur = self._tasks.get(task_id)
+                    if cur is not None:
+                        cur["status"] = "completed" if ok_flag else "failed"
+                        cur["finished_at"] = now_utc_iso()
+                        cur["elapsed_ms"] = elapsed_ms
+                        cur["result"] = clean_res
+                        if not ok_flag and isinstance(clean_res, Mapping):
+                            cur["error"] = scrub_string_secrets(
+                                str(clean_res.get("error") or clean_res.get("status") or "Task failed")
+                            )
+            except Exception as exc:
+                elapsed_ms = round((time.monotonic() - t0) * 1000.0, 2)
+                err_msg = scrub_string_secrets(f"{type(exc).__name__}: {exc}")
+                with self._lock:
+                    cur = self._tasks.get(task_id)
+                    if cur is not None:
+                        cur["status"] = "failed"
+                        cur["finished_at"] = now_utc_iso()
+                        cur["elapsed_ms"] = elapsed_ms
+                        cur["error"] = err_msg
+
+        self._pool.submit(_exec)
+        return snapshot
+
+    def get(self, task_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            rec = self._tasks.get(str(task_id or "").strip())
+            return dict(rec) if rec is not None else None
+
+    def list(self, *, status: str = "", limit: int = 50) -> list[dict[str, Any]]:
+        filt = str(status or "").strip().lower()
+        eff_limit = max(1, min(int(limit or 50), 200))
+        with self._lock:
+            rows = list(reversed(self._tasks.values()))
+            if filt:
+                rows = [r for r in rows if str(r.get("status") or "").lower() == filt]
+            return [dict(r) for r in rows[:eff_limit]]
+
+    def shutdown(self) -> None:
+        try:
+            self._pool.shutdown(wait=False, cancel_futures=True)
+        except Exception:
+            pass
+
+
 class CodeModeMcpCore:
-    """MCP 2025-06-18 JSON-RPC 2.0 server exposing ONLY the 4 tiny Code Mode meta-tools."""
+    """MCP 2025-06-18 JSON-RPC 2.0 server exposing ONLY the 4 tiny Code Mode meta-tools + Async Tasks + OpenAI Tools."""
 
     def __init__(
         self,
         engine: CodeModeEngine | None = None,
         *,
         server_name: str = "universal-mcpifier/code-mode",
-        server_version: str = "2.0.0",
+        server_version: str = "3.0.0",
+        max_async_workers: int = 4,
     ) -> None:
         self.engine = engine or CodeModeEngine()
         self.server_name = server_name
@@ -1239,6 +1514,10 @@ class CodeModeMcpCore:
         self._initialized_clients: set[str] = set()
         self._sse_subscribers: list[queue.Queue[dict[str, Any]]] = []
         self.notifications_emitted: int = 0
+        self.tasks = AsyncTaskManager(
+            max_workers=max_async_workers,
+            scrub_pii=self.engine.public_safe_only,
+        )
         self._lock = threading.RLock()
 
     def tools_list_payload(self) -> list[dict[str, Any]]:
@@ -1246,6 +1525,153 @@ class CodeModeMcpCore:
 
     def tools_schema_bytes(self) -> int:
         return len(json.dumps({"tools": self._tools}, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+
+    def export_openai_tools(self) -> list[dict[str, Any]]:
+        """Export the 4 Code Mode tools in OpenAI function-calling format."""
+        out: list[dict[str, Any]] = []
+        for t in self._tools:
+            out.append(
+                {
+                    "type": "function",
+                    "function": {
+                        "name": str(t["name"]),
+                        "description": str(t.get("description") or ""),
+                        "parameters": dict(t.get("inputSchema") or {"type": "object", "properties": {}}),
+                    },
+                }
+            )
+        return out
+
+    def _run_devour_task(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        if self.engine.public_safe_only:
+            return {"ok": False, "status": "OWNER_PRIVATE_ONLY", "error": "devour is Zone A owner-private only"}
+        from runtime.mass_devourer import MassDevourer
+
+        md = MassDevourer()
+        mode = str(params.get("mode") or params.get("subcommand") or "targets").strip().lower().replace("-", "_")
+        if mode == "mac_apps":
+            return md.devour_mac_apps(
+                limit=int(params.get("limit") or 10),
+                app_dirs=params.get("app_dirs"),
+                budget_sec=float(params.get("budget_sec") or 45.0),
+                swallow_top=int(params.get("swallow_top") or 5),
+                out_dir=params.get("out_dir"),
+            )
+        if mode == "phone_apps":
+            return md.devour_phone_apps(
+                limit=int(params.get("limit") or 15),
+                budget_sec=float(params.get("budget_sec") or 30.0),
+            )
+        if mode in ("docs", "docs_site"):
+            return md.devour_docs_site(
+                str(params.get("root_url") or params.get("url") or ""),
+                limit=int(params.get("limit") or 15),
+                budget_sec=float(params.get("budget_sec") or 45.0),
+                out_dir=params.get("out_dir"),
+            )
+        if mode == "github_org":
+            return md.devour_github_org(
+                str(params.get("org") or ""),
+                limit=int(params.get("limit") or 10),
+                budget_sec=float(params.get("budget_sec") or 45.0),
+                out_dir=params.get("out_dir"),
+            )
+        if mode == "arsenal":
+            return md.devour_arsenal(
+                query=str(params.get("query") or ""),
+                limit=int(params.get("limit") or 150),
+            )
+        raw_targets = params.get("targets") or []
+        if isinstance(raw_targets, str):
+            raw_targets = [t.strip() for t in raw_targets.split(",") if t.strip()]
+        return md.devour_targets(
+            list(raw_targets),
+            max_workers=int(params.get("max_workers") or 6),
+            budget_sec=float(params.get("budget_sec") or 50.0),
+            out_dir=params.get("out_dir"),
+        )
+
+    def create_async_task(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        """Dispatch a long-running workflow/crystallize/devour/bench job onto the async task pool."""
+        raw = dict(params or {})
+        kind = str(
+            raw.get("kind")
+            or raw.get("tool")
+            or raw.get("name")
+            or ("execute_workflow" if "code" in raw else "")
+        ).strip().lower()
+        if not kind:
+            raise ValueError("tasks/create requires 'kind' (or 'tool'/'name') such as execute_workflow, crystallize, devour, workbench, or bench")
+
+        if isinstance(raw.get("arguments"), Mapping):
+            t_args = dict(raw["arguments"])
+        elif isinstance(raw.get("params"), Mapping):
+            t_args = dict(raw["params"])
+        else:
+            t_args = {k: v for k, v in raw.items() if k not in ("kind", "tool", "name", "arguments", "params")}
+
+        if kind in ("execute_workflow", "code", "code_exec"):
+            runner = lambda: self.engine.execute_workflow(
+                code=str(t_args.get("code") or ""),
+                allow_writes=bool(t_args.get("allow_writes", True)),
+                timeout_sec=float(t_args.get("timeout_sec") or 30.0),
+            )
+        elif kind == "crystallize":
+            hot_mount = bool(t_args.get("hot_mount", True))
+
+            def _cryst_runner() -> dict[str, Any]:
+                res = self.engine.crystallize(
+                    mode=str(t_args.get("mode") or ""),
+                    cap_id=str(t_args.get("cap_id") or ""),
+                    spec=t_args.get("spec") if isinstance(t_args.get("spec"), Mapping) else {},
+                    verify_call=t_args.get("verify_call") if isinstance(t_args.get("verify_call"), Mapping) else None,
+                    hot_mount=hot_mount,
+                )
+                if res.get("ok") and hot_mount:
+                    self._broadcast_notification({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
+                return res
+
+            runner = _cryst_runner
+        elif kind == "devour":
+            runner = lambda: self._run_devour_task(t_args)
+        elif kind == "workbench":
+            runner = lambda: self.engine.workbench(
+                op=str(t_args.get("op") or t_args.get("workbench_op") or "inventory"),
+                params=t_args.get("params") if isinstance(t_args.get("params"), Mapping) else t_args,
+            )
+        elif kind in ("search_capabilities", "search"):
+            runner = lambda: self.engine.search_capabilities(
+                query=str(t_args.get("query") or ""),
+                surface=str(t_args.get("surface") or ""),
+                include_schema=bool(t_args.get("include_schema", False)),
+                limit=int(t_args.get("limit") or 15),
+            )
+        elif kind in ("call_capability", "call"):
+            runner = lambda: self.engine.call_capability(
+                cap_id=str(t_args.get("cap_id") or ""),
+                tool=str(t_args.get("tool") or ""),
+                args=t_args.get("args") if isinstance(t_args.get("args"), Mapping) else {},
+                allow_writes=bool(t_args.get("allow_writes", True)),
+                mode=str(t_args.get("mode") or ""),
+            )
+        elif kind == "bench":
+            def _bench_runner() -> dict[str, Any]:
+                from runtime.benchmark_suite import BenchmarkSuite
+
+                return BenchmarkSuite(dynamic_dir=self.engine.dynamic_dir).run(
+                    batch_size=int(t_args.get("batch_size") or 6),
+                    predicate_evals=int(t_args.get("predicate_evals") or 1000),
+                )
+
+            runner = _bench_runner
+        else:
+            raise ValueError(f"Unsupported async task kind: {kind!r}")
+
+        return self.tasks.create(kind, runner, meta={"arg_keys": sorted(str(k) for k in t_args)})
+
+    def close(self) -> None:
+        self.tasks.shutdown()
+        self.engine.close()
 
     def register_sse_subscriber(self) -> queue.Queue[dict[str, Any]]:
         q: queue.Queue[dict[str, Any]] = queue.Queue(maxsize=32)
@@ -1317,6 +1743,7 @@ class CodeModeMcpCore:
                         "protocolVersion": neg_ver,
                         "capabilities": {
                             "tools": {"listChanged": True},
+                            "tasks": {"create": True, "get": True, "list": True},
                             "resources": {"subscribe": False, "listChanged": False},
                             "prompts": {"listChanged": False},
                         },
@@ -1326,9 +1753,9 @@ class CodeModeMcpCore:
                             "version": self.server_version,
                         },
                         "instructions": (
-                            "Swallow-Anything V2 Code Mode Gateway (4 meta-tools). "
-                            "Use search_capabilities to find tools, execute_workflow to compose calls in Python "
-                            "(umcp.call/read/parallel/search/workbench), workbench for live probing, and crystallize "
+                            "Swallow-Anything V3 Code Mode Gateway (4 meta-tools + Async Tasks + OpenAI Tools). "
+                            "Use search_capabilities to find static/dynamic/Arsenal/OpenCLI tools, execute_workflow to compose calls in Python "
+                            "(umcp.call/read/parallel/search/workbench/arsenal), workbench for live probing, and crystallize "
                             "to compile permanent 0-token 4-way capabilities."
                         ),
                     },
@@ -1342,6 +1769,34 @@ class CodeModeMcpCore:
 
         if method == "tools/list":
             return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": self._tools}}, extra_hdrs, notifications
+
+        if method == "tools/openai":
+            return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": self.export_openai_tools()}}, extra_hdrs, notifications
+
+        if method == "tasks/create":
+            try:
+                task_rec = self.create_async_task(params)
+            except ValueError as exc:
+                return self._rpc_error(req_id, -32602, str(exc)), extra_hdrs, notifications
+            except Exception as exc:
+                return self._rpc_error(req_id, -32603, scrub_string_secrets(f"Task error: {exc}")), extra_hdrs, notifications
+            return {"jsonrpc": "2.0", "id": req_id, "result": task_rec}, extra_hdrs, notifications
+
+        if method == "tasks/get":
+            tid = str(params.get("task_id") or params.get("id") or "").strip()
+            if not tid:
+                return self._rpc_error(req_id, -32602, "tasks/get requires 'task_id'"), extra_hdrs, notifications
+            rec = self.tasks.get(tid)
+            if rec is None:
+                return self._rpc_error(req_id, -32602, f"Unknown task_id: {tid!r}"), extra_hdrs, notifications
+            return {"jsonrpc": "2.0", "id": req_id, "result": rec}, extra_hdrs, notifications
+
+        if method == "tasks/list":
+            rows = self.tasks.list(
+                status=str(params.get("status") or ""),
+                limit=int(params.get("limit") or 50),
+            )
+            return {"jsonrpc": "2.0", "id": req_id, "result": {"tasks": rows, "total": len(rows)}}, extra_hdrs, notifications
 
         if method == "resources/list":
             return {"jsonrpc": "2.0", "id": req_id, "result": {"resources": []}}, extra_hdrs, notifications
@@ -1467,9 +1922,9 @@ def serve_stdio(
 
 
 class CodeModeHttpHandler(BaseHTTPRequestHandler):
-    """Streamable HTTP MCP 2025-06-18 handler (`/mcp`, `GET /health`)."""
+    """Streamable HTTP MCP 2025-06-18 handler (`/mcp`, `GET /v1/tools`, `/tasks`, `GET /health`)."""
 
-    server_version = "UniversalMCPifierCodeMode/2.0"
+    server_version = "UniversalMCPifierCodeMode/3.0"
 
     @property
     def mcp_core(self) -> CodeModeMcpCore:
@@ -1492,6 +1947,7 @@ class CodeModeHttpHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         parsed = urllib.parse.urlparse(self.path)
+        qs = urllib.parse.parse_qs(parsed.query)
         if parsed.path in ("/health", "/healthz"):
             pkgs = self.mcp_core.engine.discover_packages()
             self._send_json(
@@ -1499,13 +1955,46 @@ class CodeModeHttpHandler(BaseHTTPRequestHandler):
                 {
                     "ok": True,
                     "server": self.mcp_core.server_name,
+                    "version": self.mcp_core.server_version,
                     "protocol_version": MCP_PROTOCOL_VERSION,
                     "tools_count": len(self.mcp_core.tools_list_payload()),
                     "tools_schema_bytes": self.mcp_core.tools_schema_bytes(),
                     "capabilities_indexed": len(pkgs),
+                    "tasks_count": len(self.mcp_core.tasks.list(limit=200)),
                     "notifications_emitted": self.mcp_core.notifications_emitted,
                 },
             )
+            return
+        if parsed.path == "/v1/tools":
+            oa_tools = self.mcp_core.export_openai_tools()
+            self._send_json(
+                200,
+                {
+                    "ok": True,
+                    "format": "openai_tools",
+                    "server": self.mcp_core.server_name,
+                    "version": self.mcp_core.server_version,
+                    "count": len(oa_tools),
+                    "tools": oa_tools,
+                },
+            )
+            return
+        if parsed.path == "/tasks":
+            status_f = (qs.get("status") or [""])[0]
+            try:
+                limit_f = int((qs.get("limit") or ["50"])[0])
+            except ValueError:
+                limit_f = 50
+            rows = self.mcp_core.tasks.list(status=status_f, limit=limit_f)
+            self._send_json(200, {"ok": True, "tasks": rows, "total": len(rows)})
+            return
+        if parsed.path.startswith("/tasks/"):
+            tid = parsed.path[len("/tasks/"):].strip("/")
+            rec = self.mcp_core.tasks.get(tid)
+            if rec is None:
+                self._send_json(404, {"ok": False, "error": f"Unknown task_id: {tid!r}"})
+                return
+            self._send_json(200, {"ok": True, **rec, "task": rec})
             return
         if parsed.path == "/mcp" and "text/event-stream" in (self.headers.get("Accept") or ""):
             self.send_response(200)
@@ -1542,9 +2031,6 @@ class CodeModeHttpHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         parsed = urllib.parse.urlparse(self.path)
-        if parsed.path not in ("/mcp", "/"):
-            self._send_json(404, {"ok": False, "error": f"Unknown MCP endpoint: {parsed.path}"})
-            return
         try:
             length = int(self.headers.get("Content-Length") or "0")
         except ValueError:
@@ -1554,6 +2040,23 @@ class CodeModeHttpHandler(BaseHTTPRequestHandler):
             self._send_json(413, CodeModeMcpCore._rpc_error(None, -32600, "Payload too large"))
             return
         raw_text = self.rfile.read(length).decode("utf-8", errors="replace")
+
+        if parsed.path == "/tasks":
+            try:
+                body_obj = json.loads(raw_text) if raw_text.strip() else {}
+                if not isinstance(body_obj, Mapping):
+                    raise ValueError("Request body must be a JSON object")
+                rec = self.mcp_core.create_async_task(body_obj)
+            except Exception as exc:
+                self._send_json(400, {"ok": False, "error": scrub_string_secrets(str(exc))})
+                return
+            self._send_json(200, {"ok": True, **rec, "task": rec})
+            return
+
+        if parsed.path not in ("/mcp", "/"):
+            self._send_json(404, {"ok": False, "error": f"Unknown MCP endpoint: {parsed.path}"})
+            return
+
         sess_id = (self.headers.get("Mcp-Session-Id") or "").strip()
         resp_text, extra_hdrs, notifications = self.mcp_core.handle_raw(raw_text, session_id=sess_id)
         if resp_text is None:
@@ -1635,6 +2138,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                         "ok": True,
                         "transport": "http",
                         "url": f"http://{h}:{p}/mcp",
+                        "openai_tools_url": f"http://{h}:{p}/v1/tools",
+                        "tasks_url": f"http://{h}:{p}/tasks",
                         "health_url": f"http://{h}:{p}/health",
                         "tools_count": len(core.tools_list_payload()),
                         "tools_schema_bytes": core.tools_schema_bytes(),
@@ -1653,7 +2158,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
         return serve_stdio(core)
     finally:
-        engine.close()
+        core.close()
 
 
 if __name__ == "__main__":
