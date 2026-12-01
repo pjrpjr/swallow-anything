@@ -1,0 +1,481 @@
+#!/usr/bin/env python3
+"""Unified JSON CLI for Swallow-Anything V2 (`umcp` / `swallow`).
+
+Subcommands:
+  umcp list                                             List all static & dynamic capabilities
+  umcp search <query> [--surface S] [--include-schema]  Search static + dynamic + OpenCLI index
+  umcp workbench <op> [--json '{...}' | --flags]        Run SwallowWorkbench Zone A primitives
+  umcp crystallize <mode> <cap_id> --json '{...}'       Compile & hot-mount permanent 0-token cap
+  umcp code "<python>" [--file path.py] [--read-only]   Execute bounded Code Mode Python workflow
+  umcp serve-codemode [--stdio | --http 8765]           Serve 4-tool (<4KB) Code Mode MCP server
+  umcp <cap_id> [discover | read <uri> | <tool> ...]    Execute any swallowed capability directly
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import sys
+from typing import Any
+
+PROJ_ROOT = Path(__file__).resolve().parent.parent.parent
+if str(PROJ_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJ_ROOT))
+
+from mcpifier.cap_ir import ensure_dir_0700, scrub_outbound  # noqa: E402
+from mcpifier.mcp_projector import load_package  # noqa: E402
+
+DYNAMIC_DIR = Path(os.environ.get("UMCP_DYNAMIC_DIR") or (PROJ_ROOT / "packages" / "dynamic"))
+STATIC_WAVES = ("_meta_organs", "wave_1", "wave_2", "wave_3", "wave_4", "wave_5", "wave_6")
+def _resolve_cli_state_root() -> Path:
+    env_state = os.environ.get("SWALLOW_STATE_DIR", "").strip()
+    if env_state:
+        return ensure_dir_0700(Path(env_state).expanduser())
+    try:
+        return ensure_dir_0700(PROJ_ROOT / "runtime" / ".umcp_cli_state")
+    except OSError:
+        return ensure_dir_0700(Path.home() / ".swallow-anything" / "cli_state")
+
+
+CLI_STATE_ROOT = _resolve_cli_state_root()
+
+
+def _discover_packages() -> dict[str, Path]:
+    found: dict[str, Path] = {}
+    if DYNAMIC_DIR.is_dir():
+        for entry in sorted(DYNAMIC_DIR.iterdir()):
+            mpath = entry / "cap.manifest.json"
+            if entry.is_dir() and not entry.name.startswith(".") and mpath.is_file():
+                try:
+                    data = json.loads(mpath.read_text(encoding="utf-8"))
+                    cid = str((data.get("identity") or {}).get("cap_id") or entry.name)
+                    found[cid] = entry
+                except Exception:
+                    pass
+    for wave in STATIC_WAVES:
+        wdir = PROJ_ROOT / "packages" / wave
+        if not wdir.is_dir():
+            continue
+        for entry in sorted(wdir.iterdir()):
+            mpath = entry / "cap.manifest.json"
+            if entry.is_dir() and mpath.is_file():
+                try:
+                    data = json.loads(mpath.read_text(encoding="utf-8"))
+                    cid = str((data.get("identity") or {}).get("cap_id") or entry.name)
+                    found.setdefault(cid, entry)
+                except Exception:
+                    pass
+    return found
+
+
+def _coerce_flag_value(raw: str) -> Any:
+    s = raw.strip()
+    if s in ("true", "True"):
+        return True
+    if s in ("false", "False"):
+        return False
+    if s in ("null", "None"):
+        return None
+    if s.startswith(("{", "[")):
+        try:
+            return json.loads(s)
+        except Exception:
+            return raw
+    if s.isdigit() or (s.startswith("-") and s[1:].isdigit()):
+        try:
+            return int(s)
+        except ValueError:
+            pass
+    try:
+        if "." in s and not s.endswith(".") and s.replace(".", "", 1).lstrip("-").isdigit():
+            return float(s)
+    except ValueError:
+        pass
+    return raw
+
+
+def _parse_generic_flags(tokens: list[str]) -> tuple[dict[str, Any], list[str]]:
+    """Parse `--json '{...}'`, `--file path.json`, `--key val`, `--key=val`, `--flag`, plus positionals."""
+    params: dict[str, Any] = {}
+    positionals: list[str] = []
+    i = 0
+    while i < len(tokens):
+        tok = tokens[i]
+        if tok == "--json" and i + 1 < len(tokens):
+            parsed = json.loads(tokens[i + 1])
+            if isinstance(parsed, dict):
+                params.update(parsed)
+            i += 2
+            continue
+        if tok.startswith("--json="):
+            parsed = json.loads(tok.split("=", 1)[1])
+            if isinstance(parsed, dict):
+                params.update(parsed)
+            i += 1
+            continue
+        if tok == "--file" and i + 1 < len(tokens):
+            parsed = json.loads(Path(tokens[i + 1]).read_text(encoding="utf-8"))
+            if isinstance(parsed, dict):
+                params.update(parsed)
+            i += 2
+            continue
+        if tok.startswith("--file="):
+            parsed = json.loads(Path(tok.split("=", 1)[1]).read_text(encoding="utf-8"))
+            if isinstance(parsed, dict):
+                params.update(parsed)
+            i += 1
+            continue
+        if tok.startswith("--"):
+            body = tok[2:]
+            if "=" in body:
+                k, v_raw = body.split("=", 1)
+                val = _coerce_flag_value(v_raw)
+                i += 1
+            elif i + 1 < len(tokens) and not tokens[i + 1].startswith("--"):
+                k = body
+                val = _coerce_flag_value(tokens[i + 1])
+                i += 2
+            else:
+                k = body
+                val = True
+                i += 1
+            params[k.replace("-", "_")] = val
+            continue
+        positionals.append(tok)
+        i += 1
+    return params, positionals
+
+
+def _parse_tool_flags(tokens: list[str]) -> tuple[dict[str, Any], str, str, str]:
+    args: dict[str, Any] = {}
+    mode = ""
+    quote_id = ""
+    idem_key = ""
+    i = 0
+    while i < len(tokens):
+        tok = tokens[i]
+        if tok == "--json" and i + 1 < len(tokens):
+            parsed = json.loads(tokens[i + 1])
+            if isinstance(parsed, dict):
+                args.update(parsed)
+            i += 2
+            continue
+        if tok.startswith("--json="):
+            parsed = json.loads(tok.split("=", 1)[1])
+            if isinstance(parsed, dict):
+                args.update(parsed)
+            i += 1
+            continue
+        if tok.startswith("--"):
+            body = tok[2:]
+            if "=" in body:
+                k, v_raw = body.split("=", 1)
+                val = _coerce_flag_value(v_raw)
+                i += 1
+            elif i + 1 < len(tokens) and not tokens[i + 1].startswith("--"):
+                k = body
+                val = _coerce_flag_value(tokens[i + 1])
+                i += 2
+            else:
+                k = body
+                val = True
+                i += 1
+            norm_k = k.replace("-", "_")
+            if norm_k == "mode":
+                mode = str(val)
+            elif norm_k == "quote_id":
+                quote_id = str(val)
+            elif norm_k == "idem_key":
+                idem_key = str(val)
+            else:
+                args[norm_k] = val
+            continue
+        i += 1
+    return args, mode, quote_id, idem_key
+
+
+def _emit(obj: Any, *, exit_code: int = 0) -> int:
+    # Owner local CLI is Zone A (`scrub_pii=False`): owner PII stays intact while all secrets/PAN/CVV are scrubbed.
+    print(json.dumps(scrub_outbound(obj, scrub_pii=False), indent=2, ensure_ascii=False))
+    return exit_code
+
+
+def _cmd_search(rest: list[str]) -> int:
+    from runtime.code_mode_mcp import CodeModeEngine
+
+    flags, pos = _parse_generic_flags(rest)
+    query = str(flags.get("query") or " ".join(pos)).strip()
+    surface = str(flags.get("surface") or "").strip()
+    include_schema = bool(flags.get("include_schema") or flags.get("schema") or False)
+    limit = int(flags.get("limit") or 15)
+    eng = CodeModeEngine(dynamic_dir=DYNAMIC_DIR)
+    try:
+        res = eng.search_capabilities(
+            query=query,
+            surface=surface,
+            include_schema=include_schema,
+            limit=limit,
+        )
+        return _emit(res, exit_code=0 if res.get("ok") else 1)
+    finally:
+        eng.close()
+
+
+def _cmd_workbench(rest: list[str]) -> int:
+    from runtime.code_mode_mcp import CodeModeEngine
+
+    if not rest or rest[0] in ("-h", "--help"):
+        return _emit({
+            "ok": True,
+            "usage": "umcp workbench <op> [--json '{...}' | --flags]",
+            "ops": [
+                "inventory",
+                "web_cdp_probe",
+                "web_traffic_capture",
+                "web_main_world_rpc",
+                "mac_control",
+                "phone_control",
+                "binary_protocol_probe",
+            ],
+        })
+    op = rest[0].strip()
+    try:
+        params, pos = _parse_generic_flags(rest[1:])
+    except Exception as exc:
+        return _emit({"ok": False, "error": f"Failed to parse workbench arguments: {exc}"}, exit_code=2)
+    if pos:
+        if op in ("mac_control", "phone_control") and "action" not in params:
+            params["action"] = pos[0]
+        elif op in ("web_cdp_probe", "web_traffic_capture") and "url" not in params:
+            params["url"] = pos[0]
+        elif op == "binary_protocol_probe" and "target" not in params:
+            params["target"] = pos[0]
+        elif op == "web_main_world_rpc":
+            if "tab_match" not in params and len(pos) >= 1:
+                params["tab_match"] = pos[0]
+            if "js_expr" not in params and len(pos) >= 2:
+                params["js_expr"] = pos[1]
+
+    eng = CodeModeEngine(dynamic_dir=DYNAMIC_DIR)
+    try:
+        res = eng.workbench(op, params)
+        return _emit(res, exit_code=0 if res.get("ok") else 1)
+    except Exception as exc:
+        return _emit({"ok": False, "op": op, "error": f"{type(exc).__name__}: {exc}"}, exit_code=1)
+    finally:
+        eng.close()
+
+
+def _cmd_crystallize(rest: list[str]) -> int:
+    from runtime.code_mode_mcp import CodeModeEngine
+
+    if not rest or rest[0] in ("-h", "--help"):
+        return _emit({
+            "ok": True,
+            "usage": "umcp crystallize <mode> [cap_id] --json '{...}'",
+            "modes": [
+                "from_traffic",
+                "from_main_world_rpc",
+                "from_semantic_macro",
+                "from_workflow",
+                "custom_driver",
+                "auto_swallow",
+            ],
+        })
+    mode = rest[0].strip()
+    try:
+        flags, pos = _parse_generic_flags(rest[1:])
+    except Exception as exc:
+        return _emit({"ok": False, "error": f"Failed to parse crystallize arguments: {exc}"}, exit_code=2)
+
+    cap_id = str(flags.pop("cap_id", "") or (pos[0] if pos else "")).strip()
+    verify_call = flags.pop("verify_call", None)
+    if isinstance(verify_call, str):
+        verify_call = json.loads(verify_call)
+    no_hot_mount = bool(flags.pop("no_hot_mount", False))
+    hot_mount = False if no_hot_mount else bool(flags.pop("hot_mount", True))
+
+    if isinstance(flags.get("spec"), dict):
+        spec = dict(flags["spec"])
+        for k, v in flags.items():
+            if k != "spec" and k not in spec:
+                spec[k] = v
+    else:
+        spec = dict(flags)
+
+    eng = CodeModeEngine(dynamic_dir=DYNAMIC_DIR)
+    try:
+        res = eng.crystallize(
+            mode=mode,
+            cap_id=cap_id,
+            spec=spec,
+            verify_call=verify_call if isinstance(verify_call, dict) else None,
+            hot_mount=hot_mount,
+        )
+        return _emit(res, exit_code=0 if res.get("ok") else 1)
+    except Exception as exc:
+        return _emit({"ok": False, "mode": mode, "cap_id": cap_id, "error": f"{type(exc).__name__}: {exc}"}, exit_code=1)
+    finally:
+        eng.close()
+
+
+def _cmd_code(rest: list[str]) -> int:
+    from runtime.code_mode_mcp import CodeModeEngine
+
+    if not rest or rest[0] in ("-h", "--help"):
+        return _emit({
+            "ok": True,
+            "usage": 'umcp code "<python snippet>" [--file script.py] [--read-only] [--timeout 30]',
+            "sandbox_globals": ["umcp.call", "umcp.read", "umcp.parallel", "umcp.search", "umcp.workbench", "json", "re", "math", "time"],
+        })
+
+    code_src = ""
+    allow_writes = True
+    timeout_sec = 30.0
+    pos: list[str] = []
+    i = 0
+    while i < len(rest):
+        tok = rest[i]
+        if tok == "--file" and i + 1 < len(rest):
+            code_src = Path(rest[i + 1]).read_text(encoding="utf-8")
+            i += 2
+            continue
+        if tok.startswith("--file="):
+            code_src = Path(tok.split("=", 1)[1]).read_text(encoding="utf-8")
+            i += 1
+            continue
+        if tok in ("--read-only", "--no-writes"):
+            allow_writes = False
+            i += 1
+            continue
+        if tok.startswith("--allow-writes="):
+            allow_writes = bool(_coerce_flag_value(tok.split("=", 1)[1]))
+            i += 1
+            continue
+        if tok == "--timeout" and i + 1 < len(rest):
+            timeout_sec = float(rest[i + 1])
+            i += 2
+            continue
+        if tok.startswith("--timeout="):
+            timeout_sec = float(tok.split("=", 1)[1])
+            i += 1
+            continue
+        pos.append(tok)
+        i += 1
+
+    if not code_src:
+        if pos == ["-"]:
+            code_src = sys.stdin.read()
+        elif pos:
+            code_src = " ".join(pos)
+    if not code_src.strip():
+        return _emit({"ok": False, "error": "Provide a Python snippet, --file <path>, or '-' for stdin"}, exit_code=2)
+
+    eng = CodeModeEngine(dynamic_dir=DYNAMIC_DIR)
+    try:
+        res = eng.execute_workflow(code_src, allow_writes=allow_writes, timeout_sec=timeout_sec)
+        return _emit(res, exit_code=0 if res.get("ok") else 1)
+    finally:
+        eng.close()
+
+
+def _cmd_serve_codemode(rest: list[str]) -> int:
+    from runtime.code_mode_mcp import main as codemode_main
+
+    return int(codemode_main(rest))
+
+
+def main(argv: list[str]) -> int:
+    if argv:
+        sub0 = argv[0]
+        if sub0 == "search":
+            return _cmd_search(argv[1:])
+        if sub0 == "workbench":
+            return _cmd_workbench(argv[1:])
+        if sub0 == "crystallize":
+            return _cmd_crystallize(argv[1:])
+        if sub0 == "code":
+            return _cmd_code(argv[1:])
+        if sub0 == "serve-codemode":
+            return _cmd_serve_codemode(argv[1:])
+
+    pkgs = _discover_packages()
+    if not argv or argv[0] in ("-h", "--help", "list"):
+        items = []
+        for cid, pdir in sorted(pkgs.items()):
+            try:
+                m = json.loads((pdir / "cap.manifest.json").read_text(encoding="utf-8"))
+                ident = m.get("identity") or {}
+                tools = (m.get("quintet_contract") or {}).get("tools") or []
+                items.append({
+                    "cap_id": cid,
+                    "title": ident.get("title"),
+                    "dynamic": DYNAMIC_DIR in pdir.parents,
+                    "is_public": int(ident.get("is_public") or 0),
+                    "price_micros": int(ident.get("price_micros") or 0),
+                    "tools": [t.get("name") for t in tools if isinstance(t, dict)],
+                })
+            except Exception:
+                pass
+        payload: dict[str, Any] = {"ok": True, "count": len(items), "capabilities": items}
+        if argv and argv[0] in ("-h", "--help"):
+            payload["subcommands"] = [
+                "list",
+                "search <query> [--surface S] [--include-schema] [--limit N]",
+                "workbench <op> [--json '{...}' | --flags]",
+                "crystallize <mode> <cap_id> --json '{...}'",
+                'code "<python snippet>" [--file script.py] [--read-only] [--timeout 30]',
+                "serve-codemode [--stdio | --http 8765]",
+                "<cap_id> [discover | read <uri> | <tool> ...]",
+            ]
+        return _emit(payload)
+
+    cap_id = argv[0]
+    if cap_id not in pkgs:
+        return _emit({"ok": False, "error": f"Unknown cap_id {cap_id!r}", "available": sorted(pkgs)[:30]}, exit_code=1)
+
+    pkg_dir = pkgs[cap_id]
+    rest = argv[1:]
+    if not rest or rest[0] in ("-h", "--help", "tools", "discover"):
+        m = json.loads((pkg_dir / "cap.manifest.json").read_text(encoding="utf-8"))
+        return _emit({
+            "ok": True,
+            "cap_id": cap_id,
+            "title": (m.get("identity") or {}).get("title"),
+            "tools": (m.get("quintet_contract") or {}).get("tools") or [],
+            "resources": (m.get("quintet_contract") or {}).get("resources") or [],
+            "guardrails": (m.get("quintet_contract") or {}).get("guardrails") or {},
+        })
+
+    pkg = load_package(
+        pkg_dir,
+        allow_live_mutations=True,
+        public_safe_only=False,
+        state_dir=CLI_STATE_ROOT / cap_id,
+    )
+    try:
+        sub = rest[0]
+        if sub in ("read", "read_resource"):
+            uri = rest[1] if len(rest) > 1 else (
+                pkg.manifest.quintet_contract.resources[0].uri
+                if pkg.manifest.quintet_contract.resources
+                else ""
+            )
+            res = pkg.shell.read_resource(uri)
+            return _emit(res, exit_code=0 if res.get("ok") else 1)
+
+        if sub == "reconcile_unknown":
+            idem = rest[1] if len(rest) > 1 else ""
+            res = pkg.shell.reconcile_unknown(idem)
+            return _emit(res, exit_code=0 if res.get("ok") else 1)
+
+        args, mode, quote_id, idem_key = _parse_tool_flags(rest[1:])
+        res = pkg.shell.call_tool(sub, args, mode=mode, quote_id=quote_id, idem_key=idem_key)
+        return _emit(res, exit_code=0 if res.get("ok") else 1)
+    finally:
+        pkg.shell.close()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

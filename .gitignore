@@ -1,0 +1,36 @@
+# Python caches & packaging artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.eggs/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local virtual environments & Node toolchains
+.venv/
+venv/
+runtime/.venv/
+runtime/node_tools/
+
+# Local runtime state, dynamic capabilities, secrets & databases
+packages/
+runtime/logs/
+runtime/edge_state/
+runtime/.umcp_cli_state/
+.swallow_cli_state/
+*.db
+*.sqlite
+*.sqlite3
+*.enc
+*.key
+.env
+.env.*
+bootstrap_keys.json
+
+# OS noise
+.DS_Store
+Thumbs.db

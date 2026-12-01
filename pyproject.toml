@@ -1,0 +1,54 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "swallow-anything"
+version = "2.0.0"
+description = "Swallow-Anything (新神·吞噬万物): Zero-LLM universal swallowing workbench, live traffic & semantic macro crystallizer, and <3KB Code-Mode MCP bus."
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.11"
+dependencies = []
+authors = [
+  {name = "Swallow-Anything Contributors"}
+]
+keywords = [
+  "mcp",
+  "model-context-protocol",
+  "ai-agents",
+  "code-mode",
+  "cli",
+  "automation",
+  "reverse-engineering",
+  "zero-dependencies",
+]
+classifiers = [
+  "Development Status :: 5 - Production/Stable",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: MacOS",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Software Development :: Libraries",
+]
+
+[project.urls]
+Homepage = "https://github.com/pjrpjr/swallow-anything"
+Repository = "https://github.com/pjrpjr/swallow-anything"
+Issues = "https://github.com/pjrpjr/swallow-anything/issues"
+
+[project.scripts]
+swallow = "swallow_anything.cli:main"
+umcp = "swallow_anything.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["swallow_anything*", "mcpifier*", "organs*", "runtime*"]
+
+[tool.setuptools.package-data]
+runtime = ["bin/umcp"]
