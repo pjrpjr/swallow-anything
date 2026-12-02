@@ -49,12 +49,20 @@ BB_BROWSER_BIN = NODE_BIN / "bb-browser"
 OPENCLI_BIN = NODE_BIN / "opencli"
 CRAFT_CLI_BIN = CAUSAL_BAZAAR_ROOT / "eval-rea-craft" / "bin" / "craft-anything-cli"
 REA_BIN = CAUSAL_BAZAAR_ROOT / "eval-rea-craft" / "bin" / "rea"
-PERSONAL_PHONE_CONSOLE_SOCK = Path(
-    os.environ.get(
-        "SWALLOW_PHONE_CONSOLE_SOCK",
-        str(Path.home() / ".swallow-anything" / "phone-console.sock"),
-    )
-)
+def _resolve_personal_phone_console_sock() -> Path:
+    env_val = os.environ.get("SWALLOW_PHONE_CONSOLE_SOCK", "").strip()
+    if env_val:
+        return Path(env_val)
+    primary = Path.home() / ".swallow-anything" / "phone-console.sock"
+    if primary.exists():
+        return primary
+    bazaar_sock = CAUSAL_BAZAAR_ROOT / "personal-phone-console" / "control.sock"
+    if bazaar_sock.exists():
+        return bazaar_sock
+    return primary
+
+
+PERSONAL_PHONE_CONSOLE_SOCK = _resolve_personal_phone_console_sock()
 PINKY_GENESIS_SCRIPT = CAUSAL_BAZAAR_ROOT / "pinky-genesis" / "pinky_genesis_engine.py"
 PHONE_APP_SUITE_DIR = CAUSAL_BAZAAR_ROOT / "phone-app-suite"
 
