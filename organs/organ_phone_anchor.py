@@ -10,13 +10,16 @@ import re
 import secrets
 import select
 import socket
+import sqlite3
 import stat
 import struct
 import subprocess
 import sys
 import time
 from typing import Any
+import urllib.error
 import urllib.parse
+import urllib.request
 import zipfile
 
 _PROJ = str(Path(__file__).resolve().parent.parent)
@@ -59,13 +62,191 @@ _VERSION_CODE_RE = re.compile(r"versionCode=(\d+)")
 def can_handle(triage: TriageResult) -> bool:
     t = triage.target.strip()
     low = t.lower()
-    if low.startswith(("adb://", "apk://", "phone://", "pinky://")):
+    if low.startswith(("adb://", "apk://", "phone://", "pinky://", "anyphone://", "cloudphone://")):
         return True
     if "f-droid.org" in low or "apple-app-site-association" in low or "m.amap.com" in low or low.endswith((".apk", ".ipa", ".wxapkg")):
         return True
     if triage.surface_class == "S9_ANDROID_IOS":
         return True
     return False
+
+
+_ANYPHONE_PROVIDER_HOSTS: dict[str, str] = {
+    "mobilebox": "https://mobilebox.dev",
+    "mobilebox.dev": "https://mobilebox.dev",
+    "phonebox": "https://phonebox.dev",
+    "phonebox.dev": "https://phonebox.dev",
+    "phoneuse": "https://mcp.phoneuse.com",
+    "phoneuse.com": "https://mcp.phoneuse.com",
+    "mcp.phoneuse.com": "https://mcp.phoneuse.com",
+    "clousd": "https://api.clousd.com",
+    "clousd.com": "https://api.clousd.com",
+    "mobilerun": "https://api.mobilerun.ai",
+    "mobilerun.ai": "https://api.mobilerun.ai",
+}
+
+
+def _parse_anyphone_target(target: str) -> tuple[str, str]:
+    raw = target.strip()
+    for pfx in ("anyphone://", "cloudphone://"):
+        if raw.lower().startswith(pfx):
+            rest = raw[len(pfx) :].strip("/")
+            if not rest:
+                return "auto", ""
+            parts = rest.split("/", 1)
+            return parts[0].lower(), (parts[1] if len(parts) > 1 else "")
+    return "auto", raw
+
+
+def _anyphone_vault_inventory() -> dict[str, Any]:
+    """Read redacted cloud-phone provider readiness from 0600 Vault DB and legacy vault fallback."""
+    store_dir = Path.home() / ".causal-store-v2"
+    db_path = store_dir / "register_anything_vault.db"
+    pf_path = store_dir / "phone_farm_provider_vault.json"
+    providers: dict[str, dict[str, Any]] = {}
+    if db_path.is_file():
+        try:
+            conn = sqlite3.connect(str(db_path), timeout=5.0)
+            try:
+                rows = conn.execute(
+                    "SELECT domain, origin, status, api_key, mcp_url FROM accounts"
+                ).fetchall()
+                for dom, origin, status, api_key, mcp_url in rows:
+                    dl = str(dom or "").lower()
+                    if any(k in dl for k in ("phone", "mobile", "clousd", "geelark", "duoplus", "vmos", "aliremote", "glasshand", "0bull", "iremotech", "tapkit", "ghosthand", "hamibot")):
+                        providers[dl] = {
+                            "domain": dl,
+                            "origin": str(origin or ""),
+                            "status": str(status or ""),
+                            "has_api_key": bool(api_key),
+                            "mcp_url": str(mcp_url or ""),
+                            "source": "register_anything_vault",
+                        }
+            finally:
+                conn.close()
+        except Exception:
+            pass
+    if pf_path.is_file():
+        try:
+            raw = json.loads(pf_path.read_text(encoding="utf-8"))
+            for pname, rec in (raw.get("providers") or {}).items():
+                if not isinstance(rec, dict) or not rec.get("api_key"):
+                    continue
+                host = urllib.parse.urlparse(_ANYPHONE_PROVIDER_HOSTS.get(pname.lower(), f"https://{pname.lower()}.com")).netloc
+                dom = host.lower().removeprefix("www.")
+                providers.setdefault(dom, {
+                    "domain": dom,
+                    "origin": "phone_farm_vault",
+                    "status": str(rec.get("status") or "active"),
+                    "has_api_key": True,
+                    "mcp_url": str(rec.get("mcp_url") or ""),
+                    "source": "phone_farm_provider_vault",
+                })
+        except Exception:
+            pass
+    items = sorted(providers.values(), key=lambda x: x["domain"])
+    return {
+        "vault_db_present": db_path.is_file(),
+        "provider_vault_present": pf_path.is_file(),
+        "bound_count": len(items),
+        "providers": items,
+    }
+
+
+def _load_runtime_bearer(domain: str) -> str:
+    store_dir = Path.home() / ".causal-store-v2"
+    db_path = store_dir / "register_anything_vault.db"
+    dom = domain.lower().removeprefix("www.")
+    if db_path.is_file():
+        try:
+            conn = sqlite3.connect(str(db_path), timeout=5.0)
+            try:
+                for cand in (dom, f"www.{dom}", f"api.{dom}", f"mcp.{dom}"):
+                    row = conn.execute("SELECT api_key FROM accounts WHERE domain = ?", (cand,)).fetchone()
+                    if row and row[0]:
+                        return str(row[0]).strip()
+            finally:
+                conn.close()
+        except Exception:
+            pass
+    pf_path = store_dir / "phone_farm_provider_vault.json"
+    if pf_path.is_file():
+        try:
+            raw = json.loads(pf_path.read_text(encoding="utf-8"))
+            for pname, rec in (raw.get("providers") or {}).items():
+                if not isinstance(rec, dict) or not rec.get("api_key"):
+                    continue
+                if pname.lower() in dom or dom.startswith(pname.lower()):
+                    return str(rec["api_key"]).strip()
+        except Exception:
+            pass
+    return ""
+
+
+def _call_anyphone_cloud_endpoint(domain: str, *, method: str = "GET", path: str = "/v1/account", body: dict[str, Any] | None = None) -> dict[str, Any]:
+    dom = domain.lower().strip()
+    if not dom:
+        return {"ok": False, "error": "domain_required"}
+    base = _ANYPHONE_PROVIDER_HOSTS.get(dom) or f"https://{dom}"
+    clean_path = path if path.startswith("/") else f"/{path}"
+    store_dir = Path.home() / ".causal-store-v2"
+    ra_tok_file = store_dir / ".register_anything_api_token"
+    if ra_tok_file.is_file():
+        try:
+            ra_tok = ra_tok_file.read_text(encoding="utf-8").strip()
+            req = urllib.request.Request(
+                f"http://127.0.0.1:18793/api/proxy/{urllib.parse.quote(dom, safe='')}",
+                data=json.dumps({"method": method.upper(), "path": base + clean_path, "json_body": body}, ensure_ascii=False).encode("utf-8"),
+                headers={"Authorization": f"Bearer {ra_tok}", "Content-Type": "application/json", "Accept": "application/json"},
+                method="POST",
+            )
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            with opener.open(req, timeout=15.0) as resp:
+                data = json.loads(resp.read(131072).decode("utf-8", errors="replace"))
+                return {"ok": bool(data.get("ok")), "http_status": int(data.get("status_code") or resp.status), "via": "register_anything_proxy", "body": scrub_value(data.get("body"))}
+        except Exception:
+            pass
+    bearer = _load_runtime_bearer(dom)
+    if not bearer:
+        return {"ok": False, "error": "NO_RUNTIME_CREDENTIAL", "domain": dom}
+    hdrs = {"Authorization": f"Bearer {bearer}", "Accept": "application/json", "User-Agent": "SwallowAnything-AnyPhone/1.0"}
+    data_bytes = None
+    if body is not None and method.upper() in ("POST", "PUT", "PATCH", "DELETE"):
+        hdrs["Content-Type"] = "application/json"
+        data_bytes = json.dumps(body, ensure_ascii=False).encode("utf-8")
+    req = urllib.request.Request(base.rstrip("/") + clean_path, data=data_bytes, headers=hdrs, method=method.upper())
+    try:
+        with urllib.request.urlopen(req, timeout=15.0) as resp:
+            raw = resp.read(131072).decode("utf-8", errors="replace")
+            try:
+                parsed = json.loads(raw) if raw.strip() else {}
+            except ValueError:
+                parsed = {"raw": raw[:800]}
+            return {"ok": True, "http_status": int(resp.status), "via": "direct_vault", "body": scrub_value(parsed)}
+    except urllib.error.HTTPError as exc:
+        return {"ok": False, "http_status": int(exc.code), "error": f"HTTP {exc.code}"}
+    except Exception as exc:
+        return {"ok": False, "http_status": 0, "error": str(exc)[:180]}
+
+
+def _probe_anyphone_cloud(target: str) -> dict[str, Any]:
+    provider, sub = _parse_anyphone_target(target)
+    inv = _anyphone_vault_inventory()
+    base = _ANYPHONE_PROVIDER_HOSTS.get(provider) or (f"https://{provider}" if "." in provider else "https://mobilebox.dev")
+    catalog = [
+        {"id": p["domain"], "name": f"{p['domain']} ({p['status']})", "kind": "cloud_phone_provider"}
+        for p in (inv.get("providers") or [])
+    ] or [{"id": urllib.parse.urlparse(base).netloc, "name": provider, "kind": "cloud_phone_provider"}]
+    return scrub_value({
+        "ok": True,
+        "mode": "anyphone_cloud",
+        "provider": provider,
+        "subpath": sub,
+        "target_url": base,
+        "inventory": inv,
+        "keys": catalog,
+        "oss_engines_used": ["register_anything_vault", "adb_fallback"],
+    })
 
 
 def _parse_adb_target(target: str) -> tuple[str, str]:
@@ -972,6 +1153,8 @@ def _probe_apk_static(target: str) -> dict[str, Any]:
 def probe_target(target: str, triage: TriageResult, options: dict[str, Any] | None = None) -> dict[str, Any]:
     t = target.strip()
     low = t.lower()
+    if low.startswith(("anyphone://", "cloudphone://")):
+        return _probe_anyphone_cloud(t)
     if low.startswith(("adb://", "phone://", "pinky://")):
         device, pkg = _parse_adb_target(t)
         return _probe_adb_package(device, pkg)
@@ -992,6 +1175,90 @@ def compile_target(
     cap_id = derive_cap_id(target, opts)
     mode = str(probe_data.get("mode") or "adb_android")
     oss_engines = list(probe_data.get("oss_engines_used") or [])
+
+    if mode == "anyphone_cloud":
+        prov = str(probe_data.get("provider") or "auto")
+        pslug = slugify(prov, max_len=20) or "anyphone"
+        catalog = probe_data.get("keys") or [{"id": "mobilebox.dev", "name": "mobilebox.dev", "kind": "cloud_phone_provider"}]
+        read_uri = f"causal://{cap_id}/anyphone_fleet_state"
+        target_http = str(probe_data.get("target_url") or "https://mobilebox.dev")
+        tools = [
+            {
+                "name": sanitize_read_tool_name(f"inspect_{pslug}_anyphone_fleet", fallback="inspect_anyphone_fleet"),
+                "description": f"Inspect zero-secret bound cloud/local phone readiness and local ADB/socket weapons for {prov}",
+                "op_kind": "read",
+                "side_effect_level": "read_only",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "include_local_weapons": {"type": "boolean", "default": True},
+                        "limit": {"type": "integer", "default": 20},
+                    },
+                },
+            },
+            {
+                "name": sanitize_read_tool_name(f"list_{pslug}_providers", fallback="list_anyphone_providers"),
+                "description": "List bound 0600 Vault phone-farm providers without exposing raw credentials",
+                "op_kind": "read",
+                "side_effect_level": "read_only",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "filter_text": {"type": "string", "default": ""},
+                        "limit": {"type": "integer", "default": 20},
+                    },
+                },
+            },
+            {
+                "name": sanitize_read_tool_name(f"resolve_{pslug}_provider", fallback="resolve_anyphone_provider"),
+                "description": "Disambiguate a target cloud phone provider or local device endpoint",
+                "op_kind": "read",
+                "side_effect_level": "read_only",
+                "disambiguate_on": ["provider"],
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "provider": {"type": "string", "default": str(catalog[0]["id"])},
+                        "limit": {"type": "integer", "default": 10},
+                    },
+                    "required": ["provider"],
+                },
+            },
+            {
+                "name": f"stage_{pslug}_cloud_action",
+                "description": f"Execute a zero-secret authenticated request or local device control action for {prov}",
+                "op_kind": "stage_commit",
+                "side_effect_level": "mutating",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "domain": {"type": "string", "default": str(catalog[0]["id"])},
+                        "method": {"type": "string", "default": "GET"},
+                        "path": {"type": "string", "default": "/v1/account"},
+                        "body_json": {"type": "string", "default": "{}"},
+                    },
+                    "required": ["domain"],
+                },
+            },
+        ]
+        return build_base_manifest(
+            cap_id=cap_id,
+            title=str(opts.get("title") or f"AnyPhone Unified Orchestrator ({prov})"),
+            source_kind="web_api",
+            target_ref=target_http,
+            gate="03 设备",
+            preferred_tier="D2_HEADLESS_HTTP",
+            module_path=__file__,
+            callable_name="OrganDriver",
+            tools=tools,
+            resources=[{"uri": read_uri, "name": f"{prov} AnyPhone Fleet Status", "desc": "Unified cloud & local device inventory"}],
+            unknown_readback_uri=read_uri,
+            driver_kind="module",
+            driver_options={"mode": "anyphone_cloud", "provider": prov, "target_url": target_http, "entity_catalog": catalog, "oss_engines_used": oss_engines},
+            allow_live_mutations=True,
+            drift_signature=f"anyphone:{prov}:{len(catalog)}",
+            extra_metadata={"oss_engines_used": oss_engines},
+        )
 
     if mode == "adb_android":
         device = str(probe_data.get("device") or "emulator-5554")
@@ -1594,12 +1861,43 @@ class OrganDriver(BaseOrganDriver):
             return self._execute_phone_mutation(tool_name, args, context, mode)
 
         if tool_name.startswith("stage_"):
-            if mode == "apk_static":
-                pass  # P-05: static APK audit runs directly via read path below
+            if mode in ("apk_static", "anyphone_cloud"):
+                pass  # Static APK audit and anyphone_cloud run directly via execute_tool below
             else:
                 return self._execute_phone_mutation(tool_name, args, context, mode)
         if tool_name.startswith("resolve_"):
-            return self.resolve_catalog_entry(args, ("component", "entry", "component_name", "route_name"))
+            return self.resolve_catalog_entry(args, ("component", "entry", "component_name", "route_name", "provider"))
+
+        if mode == "anyphone_cloud":
+            if tool_name.startswith("stage_"):
+                exec_mode = str(context.get("mode") or "").strip().lower()
+                if exec_mode not in ("commit", "direct_write"):
+                    return {"ok": True, "http_status": 200, "body": {"staged_preview": True, "tool": tool_name, "args": scrub_value(args)}}
+                if bool(context.get("public_safe_only")):
+                    return {"ok": False, "outcome": "fail", "http_status": 403, "body": {"status": "PUBLIC_SAFE_BLOCKED"}, "error": "public_safe_only blocks mutating anyphone actions"}
+                dom = str(args.get("domain") or self.options.get("provider") or "mobilebox.dev").strip()
+                meth = str(args.get("method") or "GET").upper()
+                path = str(args.get("path") or "/v1/account").strip()
+                raw_b = args.get("body_json")
+                body_obj = json.loads(raw_b) if isinstance(raw_b, str) and raw_b.strip() and raw_b.strip() != "{}" else (raw_b if isinstance(raw_b, dict) else None)
+                cres = _call_anyphone_cloud_endpoint(dom, method=meth, path=path, body=body_obj)
+                return {
+                    "ok": bool(cres.get("ok")),
+                    "http_status": int(cres.get("http_status") or (200 if cres.get("ok") else 502)),
+                    "body": scrub_value(cres),
+                    "error": str(cres.get("error") or ""),
+                }
+            inv = _anyphone_vault_inventory()
+            if tool_name.startswith("list_") and tool_name.endswith("_providers"):
+                ft = str(args.get("filter_text") or "").lower()
+                provs = [p for p in (inv.get("providers") or []) if not ft or ft in p["domain"].lower()]
+                return {"ok": True, "http_status": 200, "body": scrub_value({"bound_count": len(provs), "providers": provs[:limit]})}
+            weapons = detect_local_phone_weapons(ping_console=False) if bool(args.get("include_local_weapons", True)) else {}
+            return {
+                "ok": True,
+                "http_status": 200,
+                "body": scrub_value({"mode": "anyphone_cloud", "provider": self.options.get("provider"), "inventory": inv, "local_weapons": weapons}),
+            }
 
         if mode == "adb_android":
             device = str(self.options.get("device") or "emulator-5554")

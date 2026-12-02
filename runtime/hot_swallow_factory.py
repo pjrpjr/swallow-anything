@@ -65,6 +65,7 @@ DEFAULT_DYN_DAILY_MICROS = 200_000_000       # $200.00 max daily monetary spend 
 DEFAULT_DYN_HUMAN_OVER_MICROS = 20_000_000   # > $20.00 escalates to HUMAN_GATE_REQUIRED
 
 _DYN_CAP_ID_RE = re.compile(r"^[a-z][a-z0-9_-]{2,70}$")
+_TARGET_HAND_ID_RE = re.compile(r"^hand_[a-z0-9_]{3,60}$")
 
 _REDLINE_OTP_RE = re.compile(
     r"(?i)(?:pinky-private-otp|receive[_-]?sms[_-]?code|sms[_-]?otp|otp[_-]?relay|verify[_-]?code|接码|代收验证码)"
@@ -959,11 +960,26 @@ finally:
         strict_audit: bool = False,
         budget_overrides: Mapping[str, Any] | None = None,
         verify_call: Mapping[str, Any] | None = None,
+        target_hand_id: str | None = None,
     ) -> dict[str, Any]:
         try:
             clean_id = _validate_dynamic_cap_id(cap_id)
         except ValueError as exc:
             return {"ok": False, "outcome": "fail", "status": "AUDIT_REJECTED", "failures": [str(exc)], "paid_micros": 0}
+
+        resolved_hand_id = DYNAMIC_TARGET_HAND_ID
+        if target_hand_id is not None and str(target_hand_id).strip():
+            cand_hand = str(target_hand_id).strip()
+            if not _TARGET_HAND_ID_RE.match(cand_hand):
+                return {
+                    "ok": False,
+                    "outcome": "fail",
+                    "status": "AUDIT_REJECTED",
+                    "cap_id": clean_id,
+                    "failures": [f"Invalid target_hand_id {target_hand_id!r}: must match ^hand_[a-z0-9_]{{3,60}}$"],
+                    "paid_micros": 0,
+                }
+            resolved_hand_id = cand_hand
 
         if isinstance(manifest, str):
             try:
@@ -1071,11 +1087,13 @@ finally:
                 manifest_dict=validated.to_dict(),
                 source_mode="custom_driver",
                 target=validated.identity.target_ref,
+                hand_id=resolved_hand_id,
                 owner_fast_track=not strict_audit,
                 budget_overrides=budget_overrides,
                 extra_meta={
                     "audit_ms": audit_res.get("audit_ms"),
                     "verification_track": "strict_7_gate" if strict_audit else "owner_fast_track",
+                    "hand_id": resolved_hand_id,
                 },
             )
             return scrub_outbound({
@@ -2479,6 +2497,7 @@ finally:
                 strict_audit=bool(params.get("strict_audit", raw.get("strict_audit", False))),
                 budget_overrides=params.get("budget_overrides") if isinstance(params.get("budget_overrides"), Mapping) else raw.get("budget_overrides"),
                 verify_call=params.get("verify_call") if isinstance(params.get("verify_call"), Mapping) else raw.get("verify_call"),
+                target_hand_id=params.get("target_hand_id") if "target_hand_id" in params else raw.get("target_hand_id"),
             )
             return {
                 "outcome": str(res.get("outcome") or ("ok" if res.get("ok") else "fail")),

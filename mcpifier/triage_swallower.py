@@ -593,7 +593,7 @@ def classify_target(
             fallback_tier="D1_LOCAL_SNAPSHOT",
         )
 
-    if lower.startswith(("adb://", "adb:", "pinky://", "pinky:", "phone://", "phone:", "android://", "ios://", "apk://", "apk:")):
+    if lower.startswith(("adb://", "adb:", "pinky://", "pinky:", "phone://", "phone:", "android://", "ios://", "apk://", "apk:", "anyphone://", "anyphone:", "cloudphone://", "cloudphone:")):
         is_apk_scheme = lower.startswith(("apk://", "apk:"))
         apk_target = (raw[6:] if lower.startswith("apk://") else raw.split(":", 1)[1]) if is_apk_scheme else ""
         scheme_hints = (
