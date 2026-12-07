@@ -21,8 +21,8 @@ from typing import Any
 
 PACKAGE_ROOT = Path(__file__).resolve().parent.parent
 _STORE_REPO_ENV = os.environ.get("SWALLOW_STORE_V2_REPO", "").strip()
-REALITY_OS_REPO = Path(_STORE_REPO_ENV).expanduser() if _STORE_REPO_ENV else None
-STORE_V2_DIR = (REALITY_OS_REPO / "causal-store-v2") if REALITY_OS_REPO else None
+STORE_HOST_REPO = Path(_STORE_REPO_ENV).expanduser() if _STORE_REPO_ENV else None
+STORE_V2_DIR = (STORE_HOST_REPO / "causal-store-v2") if STORE_HOST_REPO else None
 
 if str(PACKAGE_ROOT) not in sys.path:
     sys.path.insert(0, str(PACKAGE_ROOT))
@@ -904,9 +904,9 @@ class TestGenericDriversAndDualProjectors(unittest.TestCase):
         self.assertEqual(seen_mounts[1][2]["price_micros"], 0)
 
         # Optional real StoreKernel integration check when causal-store-v2 checkout is present locally
-        if REALITY_OS_REPO is not None and STORE_V2_DIR is not None and (STORE_V2_DIR / "store_v2" / "kernel.py").is_file():
+        if STORE_HOST_REPO is not None and STORE_V2_DIR is not None and (STORE_V2_DIR / "store_v2" / "kernel.py").is_file():
             git_before = subprocess.run(
-                ["git", "-C", str(REALITY_OS_REPO), "status", "--porcelain"],
+                ["git", "-C", str(STORE_HOST_REPO), "status", "--porcelain"],
                 capture_output=True,
                 text=True,
                 check=True,
@@ -919,7 +919,7 @@ class TestGenericDriversAndDualProjectors(unittest.TestCase):
             self.assertEqual(verify_res["discover_outcome"], "ok")
 
             git_after = subprocess.run(
-                ["git", "-C", str(REALITY_OS_REPO), "status", "--porcelain"],
+                ["git", "-C", str(STORE_HOST_REPO), "status", "--porcelain"],
                 capture_output=True,
                 text=True,
                 check=True,

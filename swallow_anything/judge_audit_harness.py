@@ -88,7 +88,7 @@ from mcpifier.mcp_projector import (  # noqa: E402
     verify_against_store_kernel,
 )
 
-REALITY_OS_REPO = DEFAULT_STORE_V2_DIR.parent
+STORE_HOST_REPO = DEFAULT_STORE_V2_DIR.parent
 DEFAULT_ROSTER_PATH = PACKAGE_ROOT / "recon" / "gauntlet_roster_60.json"
 DEFAULT_EXPANSION_ROSTER_PATH = PACKAGE_ROOT / "recon" / "gauntlet_expansion_waves_4_5_6.json"
 SUPPORTED_WAVES = ("wave_1", "wave_2", "wave_3", "wave_4", "wave_5", "wave_6")
@@ -1570,7 +1570,7 @@ def audit_package(
         shutil.copy2(orig_state / "session.json", tmp_state_dir / "session.json")
         os.chmod(tmp_state_dir / "session.json", 0o600)
 
-    git_before = _git_status_porcelain(REALITY_OS_REPO) if REALITY_OS_REPO.is_dir() else ""
+    git_before = _git_status_porcelain(STORE_HOST_REPO) if STORE_HOST_REPO.is_dir() else ""
 
     tools_list: list[dict[str, Any]] = []
     resources_list: list[dict[str, Any]] = []
@@ -2169,10 +2169,10 @@ def audit_package(
             if not sv2_res["ok"]:
                 g6_errs.append(f"Standalone Store projection round-trip failed: {sv2_res}")
 
-        if REALITY_OS_REPO.is_dir():
-            git_after = _git_status_porcelain(REALITY_OS_REPO)
+        if STORE_HOST_REPO.is_dir():
+            git_after = _git_status_porcelain(STORE_HOST_REPO)
             if git_after != git_before:
-                g6_errs.append("reality-os-network working tree modified during audit!")
+                g6_errs.append("store host repository working tree modified during audit!")
 
         gates["gate_6"] = {
             "passed": len(g6_errs) == 0,
@@ -2800,7 +2800,7 @@ def build_master_evolution_ledger(
         for eng in (r.get("oss_engines_used") or []):
             oss_engine_trace_counts[str(eng)] = oss_engine_trace_counts.get(str(eng), 0) + 1
 
-    tracked_status = _git_status_porcelain(REALITY_OS_REPO, tracked_only=True).strip() if REALITY_OS_REPO.is_dir() else ""
+    tracked_status = _git_status_porcelain(STORE_HOST_REPO, tracked_only=True).strip() if STORE_HOST_REPO.is_dir() else ""
 
     has_expansion_waves = any(w in waves_summary for w in ("wave_4", "wave_5", "wave_6"))
     if has_expansion_waves:
@@ -2826,8 +2826,8 @@ def build_master_evolution_ledger(
         "certified_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "judge": "mcp-judge",
         "kernel_sha256": EXPECTED_KERNEL_SHA256,
-        "reality_os_network_clean": (tracked_status == "") if REALITY_OS_REPO.is_dir() else None,
-        "reality_os_network_tracked_status": tracked_status,
+        "store_host_repo_clean": (tracked_status == "") if STORE_HOST_REPO.is_dir() else None,
+        "store_host_repo_tracked_status": tracked_status,
         "certification_passed": certification_passed,
         "totals": {
             "distinct_targets": len(seen_targets),

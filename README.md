@@ -1,11 +1,11 @@
-# Swallow-Anything v3.0.0 — Apex Overdrive / 新神·吞噬万物
+# Swallow-Anything v4.0.0 — Public Sanitized Edition / 公开脱敏版
 
 > **Zero-LLM-Inside Universal Swallower · Watch-Me-Once Causal Compiler · Deep Protocols & Reality IoT · 0-Token 24/7 Reactive Reflex Engine · `<2.5 KB` Code-Mode MCP Bus**
 >
 > **零内置大模型 · 看一次即永久结晶因果编译器 · 深水协议与现实物联网 · 0-Token 24/7 响应式反射引擎 · `<2.5 KB` Code-Mode MCP 总线**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Version 3.0.0](https://img.shields.io/badge/Version-3.0.0%20Apex%20Overdrive-orange.svg)](pyproject.toml)
+[![Version 4.0.0](https://img.shields.io/badge/Version-4.0.0%20Public%20Sanitized-orange.svg)](pyproject.toml)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-blue.svg)](pyproject.toml)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-0%20(stdlib%20only)-brightgreen.svg)](pyproject.toml)
 [![MCP 2025-06-18](https://img.shields.io/badge/MCP-2025--06--18%20%2B%20Async%20Tasks-purple.svg)](runtime/code_mode_mcp.py)
@@ -16,14 +16,14 @@
 
 ## English
 
-### Why Swallow-Anything v3.0.0 (Apex Overdrive)?
+### Why Swallow-Anything v4.0.0 (Public Sanitized Edition)?
 
 Most agent tool frameworks fall into two traps:
 
 1. **Tool-schema bloat**: Mounting dozens of flat MCP servers dumps `300–700+` tool schemas (`33K–109K+` tokens) into every turn before the model even reads your prompt.
 2. **LLM-inside-the-box caging**: Bundling a mini-LLM inside a scraper/browser framework slows down smart external Agents (`Claude`, `Codex`, `Gemini`, `Cursor`, `Antigravity`) and burns reasoning tokens on every repeated click or polling loop.
 
-**Swallow-Anything v3.0.0 (Apex Overdrive)** keeps our **Zero-LLM-Inside** & **Zero-Dependency** (`100%` Python 3.11+ stdlib, `dependencies = []`) foundation while expanding along **4 V3 Overdrive Axes**:
+**Swallow-Anything v4.0.0 (Public Sanitized Edition)** keeps our **Zero-LLM-Inside** & **Zero-Dependency** (`100%` Python 3.11+ stdlib, `dependencies = []`) foundation while carrying the **4 V3 Overdrive Axes unchanged**:
 
 1. **Axis 1 — Universal Swallowing Expansion (Watch-Me-Once + Deep Protocols)**
    - **`swallow record` (`runtime/shadow_recorder.py`) & `swallow extract-app` (`runtime/app_api_extractor.py`)**: Zero-CA in-page spy hook (`IN_PAGE_SPY_JS`), HAR/`mitmdump` session importer, and macOS AX/JXA recorder that automatically infer multi-step causal dataflow bindings (e.g., CSRF/session token -> chained `POST` write) and compile directly into a live 0-token `causal-cap/1.0` package (`RECORD_COMPILED_LIVE`). Static APK/DEX & Electron ASAR API extractor compiles embedded app endpoints into live drivers.
@@ -74,13 +74,13 @@ Every number below is an exact measurement from `swallow bench` (`suite_version:
 | **Concurrent Batch Devour** | **`6/6` in `24.7 ms`** (`14,572.0 targets/min`) | Live E2E: `140/140` arsenal zero-copy index in `29.2 ms` (`287,672.05/min`); `3/3` macOS apps in `289.85 ms` (`621.01/min`) |
 | **Gate 8 Live Mutation Integrity** | **`100%` (`1.0`) fake catch · `100%` (`1.0`) real pass** | `2/2` fake `staged_preview` drivers caught, `2/2` real writers passed in `31.86 ms` |
 | **0-Token Watch Reflex Engine** | **`288,323.0 predicates/sec`** (`1,000` evals in `3.47 ms`) | **`0` LLM tokens**; zero `eval()`/`exec()` AST-verified; live `fs_watch` reflex verified end-to-end |
-| **Automated Test & Judge Suite** | **`74/74` automated checks** + `9/9` live V3 E2E checks | `21/21` Core + `25/25` V2 Apex + `22/22` V3 Apex Overdrive (`68/68` unit) + `6/6` 8-Gate Judge self-test |
+| **Automated Test & Judge Suite** | **`74/74` automated checks** + `9/9` live V3 E2E checks | `21/21` Core + `25/25` V2 Apex + `22/22` V3 Public Sanitized Edition (`68/68` unit) + `6/6` 8-Gate Judge self-test |
 
 ### Evidence-Backed Comparison Matrix
 
 All numbers below come directly from verified test runs, `benchmarks/apex_v3_bench.json`, `benchmarks/apex_v3_e2e_verification.json`, and isolated benchmark receipts (no speculative estimates):
 
-| Dimension | **Swallow-Anything v3.0.0** | **REA** (`morluto/rea`) | **OpenCLI** (`jackwener/OpenCLI`) | **Playwright-MCP** (`microsoft/playwright-mcp`) | **CLI-Anything** (`HKUDS/CLI-Anything`) |
+| Dimension | **Swallow-Anything v4.0.0** | **REA** (`morluto/rea`) | **OpenCLI** (`jackwener/OpenCLI`) | **Playwright-MCP** (`microsoft/playwright-mcp`) | **CLI-Anything** (`HKUDS/CLI-Anything`) |
 |---|---|---|---|---|---|
 | **Runtime Dependencies** | **0** (100% Python 3.11+ stdlib; portable kit `157.65 KB`, `12` files) | Node/TS heavy runtime (`1,047,462 B` static scan output) | Node/JS + Chrome MV3 extension (`171` sites / `1,225` commands verified locally) | Node + headless browser stack | Python CLI generation harness (`HARNESS.md` 7-step SOP) |
 | **LLM Inside Runtime** | **0 (Zero-LLM-Inside)** — never cages external Agents | External MCP caller | 0 (hand-authored JS adapters) | External MCP caller (multi-turn per click) | Compile-time LLM generation, 0-token runtime |
@@ -186,14 +186,14 @@ Swallow-Anything enforces a strict architectural firewall between **personal own
 
 ## 简体中文
 
-### 为什么需要「新神·吞噬万物 v3.0.0（Swallow-Anything Apex Overdrive）」？
+### 为什么需要「吞噬万物 v4.0.0（Swallow-Anything 公开脱敏版）」？
 
 现有 Agent 工具生态普遍陷入两大陷阱：
 
 1. **工具 Schema 爆炸**：每挂载一批扁平 MCP 服务就往上下文塞入 `300–700+` 个工具定义（每轮白烧 `33K–109K+` tokens），还没开始干活上下文先被挤爆。
 2. **盒内小模型套娃**：在爬虫、录制器或监控框架内部再绑死一个小模型和 API Key，不仅拖慢外部强模型（`Claude`、`Codex`、`Gemini`、`Cursor`、`Antigravity`），还导致每次重复操作和轮询都在白烧推理 Token。
 
-**Swallow-Anything v3.0.0（Apex Overdrive / 新神·吞噬万物 3.0）** 坚守 **Zero-LLM-Inside（零内置大模型）** 与 **100% 纯 Python 3.11+ 标准库零依赖**（`dependencies = []`），沿 **四大终极进化轴** 全面跃迁：
+**Swallow-Anything v4.0.0（公开脱敏版 4.0）** 坚守 **Zero-LLM-Inside（零内置大模型）** 与 **100% 纯 Python 3.11+ 标准库零依赖**（`dependencies = []`），沿 **四大终极进化轴** 全面跃迁：
 
 1. **轴 1 — 万物吞噬扩疆（看一次即编译 + 深水协议器官）**：
    - **`swallow record`（[`runtime/shadow_recorder.py`](runtime/shadow_recorder.py)）与 `swallow extract-app`（[`runtime/app_api_extractor.py`](runtime/app_api_extractor.py)）**：零 Root CA 页内间谍钩子（`IN_PAGE_SPY_JS`）、HAR/`mitmdump` 导入与 macOS AX/JXA 录制器，自动推断多步因果依赖链（如 CSRF/会话令牌 -> 串联 `POST` 写请求），一键编译为 0-Token 永久 `causal-cap/1.0` 能力包（`RECORD_COMPILED_LIVE`）；同步支持静态 APK/DEX 与 Electron ASAR 接口提取结晶。

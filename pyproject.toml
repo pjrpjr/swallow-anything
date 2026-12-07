@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "swallow-anything"
-version = "3.0.0"
+version = "4.0.0"
 description = "Swallow-Anything (新神·吞噬万物) v3.0 Apex Overdrive: Zero-LLM universal swallower, Watch-Me-Once causal recorder, Deep Protocols & Reality IoT, 0-token reactive reflex engine, zero-CDN web console, and <2.5KB Code-Mode MCP bus."
 readme = "README.md"
 license = {text = "MIT"}
